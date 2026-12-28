@@ -27,11 +27,11 @@
 이 단계를 마치기 전에는 기록이 휴대폰 안에만 저장됩니다. 나중에 로그인하면 그때까지의 기록이 계정으로 옮겨집니다.
 
 1. [Firebase 콘솔](https://console.firebase.google.com)에서 프로젝트를 만듭니다. 요금제는 무료인 Spark 그대로 둡니다.
-2. **Authentication → 로그인 방법**에서 **Google**을 켭니다.
-3. **Authentication → 설정 → 승인된 도메인**에 `<GitHub 아이디>.github.io`를 추가합니다.
-4. **Firestore Database**를 만듭니다. 위치는 `asia-northeast3 (서울)`, 모드는 프로덕션 모드로 고릅니다.
-5. **Firestore Database → 규칙**에 [`firestore.rules`](firestore.rules)의 내용을 붙여 넣고, `OWNER_EMAIL`을 내 지메일 주소로 바꾼 뒤 게시합니다. 주소는 콘솔에만 적고 이 저장소에는 적지 않습니다.
-6. **프로젝트 설정 → 내 앱**에서 웹 앱(`</>`)을 추가하고, 화면에 나오는 `firebaseConfig` 값을 한 줄로 이어 `.env.production` 파일에 적습니다.
+2. **보안 → Authentication**에서 **시작하기**를 누르고, **로그인 방법** 탭에서 **Google**을 켭니다.
+3. **보안 → Authentication → 설정 → 승인된 도메인**에 `<GitHub 아이디>.github.io`를 추가합니다.
+4. **데이터베이스 및 스토리지 → Firestore**에서 데이터베이스를 만듭니다. Standard 버전, 위치는 `asia-northeast3 (서울)`, 모드는 프로덕션 모드로 고릅니다.
+5. **Firestore → 규칙**에 [`firestore.rules`](firestore.rules)의 내용을 붙여 넣고, `OWNER_EMAIL`을 내 지메일 주소로 바꾼 뒤 게시합니다. 주소는 콘솔에만 적고 이 저장소에는 적지 않습니다.
+6. **프로젝트 개요 → 앱 추가**에서 웹 앱(`</>`)을 등록하고, 화면에 나오는 `firebaseConfig` 값을 한 줄로 이어 `.env.production` 파일에 적습니다.
 
    ```
    VITE_FIREBASE_CONFIG={"apiKey":"…","authDomain":"…","projectId":"…","appId":"…"}

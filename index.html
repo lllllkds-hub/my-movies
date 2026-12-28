@@ -3,6 +3,16 @@
   <head>
     <meta charset="utf-8" />
     <title>%VITE_APP_NAME%</title>
+    <script>
+      // Opened at the very moment a new version takes over, the app may miss its files. It then opens once more by itself.
+      function reopen() {
+        if (Date.now() - (sessionStorage.reopened || 0) < 60000) return;
+        sessionStorage.reopened = Date.now();
+        location.reload();
+      }
+      addEventListener('error', (e) => e.target.matches?.('script, [rel=stylesheet]') && reopen(), true);
+      addEventListener('vite:preloadError', () => document.querySelector('dialog[open]') || reopen());
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="theme-color" content="#ffffff" />
     <meta name="description" content="내가 본 영화를 포스터 달력으로 모으는 기록장" />

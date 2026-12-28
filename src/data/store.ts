@@ -101,6 +101,7 @@ export async function signIn() {
     console.error(e);
     if (code === 'auth/popup-blocked') notify('로그인 창이 막혔어요. 브라우저에서 팝업을 허용해 주세요.');
     else if (code === 'auth/unauthorized-domain') notify('Firebase의 승인된 도메인에 이 주소를 추가해야 해요.');
+    else if (/operation-not-allowed|configuration-not-found/.test(code)) notify('Firebase에서 Google 로그인을 먼저 켜 주세요.');
     else if (code === 'auth/network-request-failed') notify('인터넷 연결을 확인해 주세요.');
     else notify('로그인하지 못했어요. 잠시 뒤에 다시 시도해 주세요.');
   }
