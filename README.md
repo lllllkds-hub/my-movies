@@ -13,7 +13,7 @@
 
 1. 이 저장소의 **Settings → Pages → Build and deployment → Source**에서 **GitHub Actions**를 고릅니다.
 2. **Actions → 앱 배포 → Run workflow**를 눌러 첫 배포를 시작합니다. 그 뒤로는 `main`에 코드가 올라올 때마다 자동으로 검사하고 배포합니다.
-3. 2~3분 뒤 `https://<GitHub 아이디>.github.io/<저장소 이름>/`에서 앱이 열립니다.
+3. 실행 목록에 초록색 체크가 뜨면 `https://<GitHub 아이디>.github.io/<저장소 이름>/`에서 앱이 열립니다.
 
 무료 계정에서는 저장소가 공개여야 합니다. 공개되는 것은 앱의 코드뿐이고, 본 영화 기록은 이곳에 저장되지 않습니다.
 
