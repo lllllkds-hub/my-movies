@@ -1,0 +1,219 @@
+import { ChevronLeft, ChevronRight, Pencil, Plus, Search, Ticket, Trash2, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { data, removeEntry, usePhoto } from '../data/store';
+import { dayOf, longDate, monthNo, monthOf, WEEKDAYS, weekdayOf } from '../lib/dates';
+import { ask, notify } from '../lib/notice';
+import { hours, inMonth, onDay, summarize } from '../lib/stats';
+import type { Entry } from '../lib/types';
+import { Button, Empty, Group, IconButton, Poster, Row, Stars } from './parts';
+import { Sheet, SheetHead } from './Sheet';
+import { openAdd, openEdit, openEntry, openSheet, ui } from './state';
+
+export const movieLine = (e: { movie: Entry['movie'] }) =>
+  [e.movie.year, e.movie.runtime && hours(e.movie.runtime), e.movie.genres?.slice(0, 2).join('·')].filter(Boolean).join(' · ');
+
+export const EntryRow = ({ entry, onClick, showMonth }: { entry: Entry; onClick: () => void; showMonth?: boolean }) => (
+  <button type="button" className="entry-row" onClick={onClick}>
+    <Poster movie={entry.movie} entry={entry} />
+    <span className="entry-text">
+      <strong>{entry.movie.title}</strong>
+      <span className="entry-sub">
+        {showMonth && `${monthNo(entry.date)}월 `}
+        {dayOf(entry.date)}일 {WEEKDAYS[weekdayOf(entry.date)]}
+        {entry.rating > 0 && (
+          <>
+            <Stars value={entry.rating} size={13} />
+          </>
+        )}
+      </span>
+      {entry.review && <span className="entry-review">{entry.review}</span>}
+    </span>
+  </button>
+);
+
+export function EntryDetail({ entry, onClose, onBack }: { entry: Entry; onClose: () => void; onBack?: () => void }) {
+  const ticket = usePhoto(entry, 'ticket');
+  const { movie } = entry;
+  const remove = async () => {
+    const ok = await ask({
+      title: '기록을 삭제할까요?',
+      message: `‘${movie.title}’의 별점과 한줄평${entry.ticket ? ', 티켓 사진' : ''}이 모두 지워져요.`,
+      confirm: '삭제',
+      danger: true,
+    });
+    if (!ok) return;
+    const left = onDay(data.get().entries, entry.date).length - 1;
+    ui.set({ sel: left > 0 ? { day: entry.date, id: null } : null });
+    await removeEntry(entry);
+    notify('기록을 삭제했어요');
+  };
+  return (
+    <article className="detail">
+      <header className="detail-bar">
+        {onBack ? (
+          <IconButton label="이 날 본 영화 목록으로" className="round" onClick={onBack}>
+            <ChevronLeft />
+          </IconButton>
+        ) : (
+          <span />
+        )}
+        <IconButton label="닫기" className="round" onClick={onClose}>
+          <X />
+        </IconButton>
+      </header>
+      <div className="detail-top">
+        <Poster movie={movie} entry={entry} size="w500" />
+        <div>
+          <h2>{movie.title}</h2>
+          <p className="detail-line">{movieLine(entry)}</p>
+          {entry.rating > 0 && (
+            <p className="detail-rating">
+              <Stars value={entry.rating} size={22} />
+              <b>{entry.rating.toFixed(1)}</b>
+            </p>
+          )}
+        </div>
+      </div>
+      {entry.review && <blockquote>{entry.review}</blockquote>}
+      <Group>
+        <Row label="본 날">{longDate(entry.date)}</Row>
+        {entry.place && <Row label="본 곳">{entry.place}</Row>}
+        {entry.seat && <Row label="좌석">{entry.seat}</Row>}
+        {movie.director && <Row label="감독">{movie.director}</Row>}
+      </Group>
+      {entry.ticket && (
+        <button type="button" className="ticket-thumb" onClick={() => openSheet({ kind: 'ticket', entry })}>
+          {ticket ? <img src={ticket} alt="" /> : <Ticket aria-hidden="true" />}
+          <span>티켓 사진 보기</span>
+          <ChevronRight aria-hidden="true" />
+        </button>
+      )}
+      <div className="detail-actions">
+        <Button onClick={() => openEdit(entry)}>
+          <Pencil aria-hidden="true" />
+          편집
+        </Button>
+        <Button onClick={() => openAdd(entry.date)}>
+          <Plus aria-hidden="true" />이 날 한 편 더
+        </Button>
+        <IconButton label="기록 삭제" className="round danger" onClick={remove}>
+          <Trash2 />
+        </IconButton>
+      </div>
+    </article>
+  );
+}
+
+/** What the chosen day holds: one film in full, or the list of that day's films. */
+export function Selection({ onClose }: { onClose: () => void }) {
+  const sel = ui.use((s) => s.sel);
+  const entries = data.use((s) => s.entries);
+  if (!sel) return null;
+  const films = onDay(entries, sel.day);
+  const entry = films.find((f) => f.id === sel.id) ?? (films.length === 1 ? films[0] : undefined);
+  if (entry) {
+    return (
+      <EntryDetail
+        key={entry.id}
+        entry={entry}
+        onClose={onClose}
+        {...(films.length > 1 && { onBack: () => ui.set({ sel: { day: sel.day, id: null } }) })}
+      />
+    );
+  }
+  return (
+    <div className="day-list">
+      <SheetHead
+        title={longDate(sel.day)}
+        right={
+          <IconButton label="닫기" className="round" onClick={onClose}>
+            <X />
+          </IconButton>
+        }
+      />
+      <div className="group-box">
+        {films.map((f) => (
+          <EntryRow key={f.id} entry={f} onClick={() => ui.set({ sel: { day: sel.day, id: f.id } })} />
+        ))}
+      </div>
+      <Button className="wide-btn" onClick={() => openAdd(sel.day)}>
+        <Plus aria-hidden="true" />이 날 한 편 더
+      </Button>
+    </div>
+  );
+}
+
+/** The month's films beside the calendar on a wide screen. */
+export function MonthList() {
+  const month = ui.use((s) => s.month);
+  const entries = data.use((s) => s.entries);
+  const films = useMemo(() => inMonth(entries, month).reverse(), [entries, month]);
+  const sum = summarize(films);
+  return (
+    <div className="month-list">
+      <header>
+        <h2>{monthNo(month)}월에 본 영화</h2>
+        {films.length > 0 && <p>{[`${sum.count}편`, sum.minutes > 0 && hours(sum.minutes)].filter(Boolean).join(' · ')}</p>}
+      </header>
+      {films.length ? (
+        films.map((f) => <EntryRow key={f.id} entry={f} onClick={() => ui.set({ sel: { day: f.date, id: f.id } })} />)
+      ) : (
+        <Empty title="기록이 없어요">달력에서 날짜를 누르면 그날 본 영화를 기록할 수 있어요.</Empty>
+      )}
+    </div>
+  );
+}
+
+const plain = (s: string) => s.toLowerCase().replace(/\s/g, '');
+
+/** Every record, newest first, narrowed by title, place or review. */
+export function Find({ onClose }: { onClose: () => void }) {
+  const [q, setQ] = useState('');
+  const entries = data.use((s) => s.entries);
+  const groups = useMemo(() => {
+    const want = plain(q);
+    const m = new Map<string, Entry[]>();
+    for (const e of [...entries].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt)) {
+      if (want && ![e.movie.title, e.movie.original ?? '', e.place, e.review].some((t) => plain(t).includes(want))) continue;
+      const ym = monthOf(e.date);
+      m.set(ym, [...(m.get(ym) ?? []), e]);
+    }
+    return [...m];
+  }, [entries, q]);
+  return (
+    <>
+      <SheetHead title="내 기록 찾기" right={<Button look="plain" onClick={onClose}>닫기</Button>} />
+      <label className="search">
+        <Search aria-hidden="true" />
+        <input type="search" enterKeyHint="search" placeholder="제목, 본 곳, 한줄평" aria-label="내 기록에서 찾기" value={q} onChange={(e) => setQ(e.target.value)} />
+      </label>
+      <div className="scroll">
+        {groups.map(([ym, list]) => (
+          <section key={ym} className="group">
+            <h3>
+              {ym.slice(0, 4)}년 {monthNo(ym)}월
+            </h3>
+            <div className="group-box">
+              {list.map((e) => (
+                <EntryRow key={e.id} entry={e} onClick={() => openEntry(e)} />
+              ))}
+            </div>
+          </section>
+        ))}
+        {!groups.length && <Empty title={entries.length ? '찾는 기록이 없어요' : '아직 기록이 없어요'} />}
+      </div>
+    </>
+  );
+}
+
+export function TicketView({ entry, open, onClose, onGone }: { entry: Entry; open: boolean; onClose: () => void; onGone: () => void }) {
+  const url = usePhoto(entry, 'ticket');
+  return (
+    <Sheet open={open} onClose={onClose} onGone={onGone} label={`${entry.movie.title} 티켓 사진`} size="full" className="ticket-view">
+      <IconButton label="닫기" className="round on-dark" onClick={onClose}>
+        <X />
+      </IconButton>
+      {url && <img src={url} alt={`${entry.movie.title} 티켓`} />}
+    </Sheet>
+  );
+}

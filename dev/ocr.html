@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <base href="/" />
+    <title>영수증 인식 시험</title>
+  </head>
+  <body>
+    <!-- npm run dev 로 띄운 뒤 /dev/ocr.html 에서 연다. 사진에서 읽은 글자와 뽑아낸 값을 그대로 보여 준다. -->
+    <input type="file" accept="image/*" />
+    <pre></pre>
+    <script type="module">
+      import { readText } from '/src/receipt/ocr.ts';
+      import { parseTicket } from '/src/receipt/parse.ts';
+      import { today } from '/src/lib/dates.ts';
+      window.ocr = async (photo) => {
+        const blob = typeof photo === 'string' ? await (await fetch(photo)).blob() : photo;
+        const t = performance.now();
+        const rows = await readText(blob);
+        return { ms: performance.now() - t, ticket: parseTicket(rows, today()), rows };
+      };
+      document.querySelector('input').onchange = async (e) => {
+        const out = document.querySelector('pre');
+        out.textContent = '읽는 중';
+        const r = await window.ocr(e.target.files[0]);
+        out.textContent = [
+          `${Math.round(r.ms)}ms`,
+          JSON.stringify(r.ticket, null, 2),
+          ...r.rows.map((row) => row.cells.map((c) => c.text).join('   ')),
+        ].join('\n');
+      };
+      window.ready = true;
+    </script>
+  </body>
+</html>

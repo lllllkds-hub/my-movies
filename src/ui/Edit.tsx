@@ -1,0 +1,608 @@
+import { Camera, ChevronLeft, Image as ImageIcon, LoaderCircle, Search, Ticket, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { data, saveEntry, usePhoto } from '../data/store';
+import { longDate, shortDate } from '../lib/dates';
+import { ask, notify } from '../lib/notice';
+import { PhotoError, shrink } from '../lib/photos';
+import { movieDetails, nowPlaying, searchMovies, TmdbError, tmdbMessage, type Hit } from '../lib/tmdb';
+import type { Entry, Movie } from '../lib/types';
+import type { TicketInfo } from '../receipt/parse';
+import { Button, cx, DayPicker, IconButton, Poster, RatingInput } from './parts';
+import { movieLine } from './Records';
+import { SheetHead } from './Sheet';
+import { keepDraft, openSheet, ui, type Draft } from './state';
+
+const CINEMAS = ['CGV', '롯데시네마', '메가박스'];
+const STREAMING = ['넷플릭스', '티빙', '웨이브', '쿠팡플레이', '디즈니+', '왓챠'];
+
+/** Places used before come first, the most frequent at the front. */
+function usePlaces() {
+  const entries = data.use((s) => s.entries);
+  return useMemo(() => {
+    const n = new Map<string, number>();
+    for (const e of entries) if (e.place) n.set(e.place, (n.get(e.place) ?? 0) + 1);
+    const own = [...n].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([p]) => p);
+    return [...own, ...[...CINEMAS, ...STREAMING].filter((p) => !own.includes(p))];
+  }, [entries]);
+}
+
+/** The address of an image that is chosen but not saved. */
+function useBlobUrl(blob: Blob | null | undefined) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!blob) return setUrl(null);
+    const u = URL.createObjectURL(blob);
+    setUrl(u);
+    return () => URL.revokeObjectURL(u);
+  }, [blob]);
+  return url;
+}
+
+export function PhotoButton({ onPick, camera, className, children }: {
+  onPick: (f: File) => void;
+  camera?: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <button type="button" className={cx('btn soft', className)} onClick={() => input.current!.click()}>
+        {children}
+      </button>
+      <input
+        ref={input}
+        type="file"
+        accept="image/*"
+        hidden
+        {...(camera && { capture: 'environment' as const })}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (f) onPick(f);
+        }}
+      />
+    </>
+  );
+}
+
+type Reading = { stage: 'download' | 'read'; value: number } | null;
+
+/** Reads a ticket photo; the recognizer is loaded only when it is first needed. */
+async function readTicket(photo: Blob, today: string, on: (r: Reading) => void): Promise<TicketInfo> {
+  on({ stage: 'read', value: 0 });
+  const [{ readText }, { parseTicket }] = await Promise.all([import('../receipt/ocr'), import('../receipt/parse')]);
+  const rows = await readText(photo, on);
+  return parseTicket(rows, today);
+}
+
+const Progress = ({ reading }: { reading: NonNullable<Reading> }) => (
+  <div className="reading" role="status">
+    <LoaderCircle className="spin" aria-hidden="true" />
+    <span>
+      {reading.stage === 'download' ? '처음 한 번만 글자 인식 파일을 받고 있어요 (약 38MB)' : '티켓의 글자를 읽고 있어요'}
+      <progress value={reading.value} max={1} />
+    </span>
+  </div>
+);
+
+/** What came of reading a ticket. */
+interface Note {
+  /** "CGV 목동 · 7관 F20, F21" */
+  read: string;
+  /** What the photo did not show: "좌석" */
+  missing: string;
+  error?: string;
+  /** A date on the ticket that differs from the one in the form. */
+  date?: string;
+}
+
+const NoteText = ({ note, picking }: { note: Note; picking: boolean }) =>
+  note.error ? (
+    <p>{note.error}</p>
+  ) : !note.read ? (
+    <p>사진에서 영화관과 좌석을 찾지 못했어요. {picking ? '영화를 고른 뒤 ' : ''}직접 적어 주세요. 사진은 함께 저장돼요.</p>
+  ) : (
+    <p>
+      <strong>{note.read}</strong>
+      {note.missing
+        ? `${note.missing}은 찾지 못했어요. ${picking ? '영화를 고른 뒤 ' : ''}직접 적어 주세요.`
+        : picking
+          ? '티켓에서 읽었어요. 이제 영화를 골라 주세요.'
+          : '티켓에서 읽었어요. 다르면 아래에서 고쳐 주세요.'}
+    </p>
+  );
+
+export function Edit({ draft: first, onClose, onSaved, guard }: {
+  draft: Draft;
+  /** Leaves the form, after asking when something is unsaved. */
+  onClose: () => void;
+  onSaved: () => void;
+  /** Lets the sheet ask before throwing away what was typed. */
+  guard: React.RefObject<(() => Promise<boolean>) | null>;
+}) {
+  const [draft, setDraft] = useState(first);
+  const [step, setStep] = useState<'pick' | 'form'>(first.movie ? 'form' : 'pick');
+  const [query, setQuery] = useState('');
+  const [reading, setReading] = useState<Reading>(null);
+  const [note, setNote] = useState<Note | null>(null);
+  /** Fields filled from the ticket and not touched since. */
+  const [filled, setFilled] = useState<ReadonlySet<string>>(new Set());
+  const filledNow = useRef(filled);
+  filledNow.current = filled;
+  const [saving, setSaving] = useState(false);
+  const today = ui.use((s) => s.today);
+  const key = data.use((s) => s.settings.tmdbKey);
+  const draftNow = useRef(draft);
+  draftNow.current = draft;
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+
+  const change = (p: Partial<Draft>) => {
+    setDraft((d) => ({ ...d, ...p }));
+    setFilled((f) => (Object.keys(p).some((k) => f.has(k)) ? new Set([...f].filter((k) => !(k in p))) : f));
+  };
+
+  const dirty = draft !== first && (step === 'form' || !!draft.photos.ticket);
+  useEffect(() => {
+    keepDraft(dirty && draft.movie ? draft : null);
+  }, [draft, dirty]);
+  guard.current = async () => {
+    const ok =
+      !dirty ||
+      (await ask({
+        title: draft.id ? '바꾼 내용을 버릴까요?' : '작성 중인 기록을 버릴까요?',
+        confirm: '버리기',
+        cancel: '계속 쓰기',
+        danger: true,
+      }));
+    if (ok) keepDraft(null);
+    return ok;
+  };
+
+  /** Stores the photo with the record and fills in what it says. */
+  const addTicket = async (file: File, starting: boolean) => {
+    setNote(null);
+    try {
+      const small = await shrink(file);
+      if (!live.current) return;
+      setDraft((d) => ({ ...d, photos: { ...d.photos, ticket: small } }));
+      const t = await readTicket(file, today, (r) => live.current && setReading(r));
+      if (!live.current) return;
+      const { seatText } = await import('../receipt/parse');
+      const seat = seatText(t);
+      const canDate = !!t.date && t.date <= today;
+      const d = draftNow.current;
+      // What was typed by hand stays; only empty fields and earlier readings are filled.
+      // "CGV" may still grow into "CGV 목동".
+      const earlier = filledNow.current;
+      const fill: Partial<Draft> = {
+        ...(t.place && (earlier.has('place') || t.place.startsWith(d.place)) && { place: t.place }),
+        ...(seat && (earlier.has('seat') || !d.seat) && { seat }),
+        ...(starting && canDate && { date: t.date }),
+      };
+      setDraft((now) => ({ ...now, ...fill }));
+      setFilled(new Set(Object.keys(fill)));
+      if (starting && t.titles[0]) setQuery(t.titles[0]);
+      setNote({
+        read: [t.place, seat].filter(Boolean).join(' · '),
+        missing: [!t.place && '영화관', !t.seat && '좌석'].filter(Boolean).join('과 '),
+        ...(!starting && canDate && t.date !== d.date && { date: t.date }),
+      });
+    } catch (e) {
+      if (!live.current) return;
+      if (!(e instanceof PhotoError)) console.error(e);
+      setNote({
+        read: '',
+        missing: '',
+        error: e instanceof PhotoError ? e.message : '글자를 읽지 못했어요. 인터넷 연결을 확인하고 다시 시도하거나 직접 적어 주세요.',
+      });
+    } finally {
+      if (live.current) setReading(null);
+    }
+  };
+
+  const pick = (movie: Movie, id?: number) => {
+    change({ movie });
+    setStep('form');
+    if (!id || !key) return;
+    movieDetails(id, key)
+      .then((m) => live.current && setDraft((d) => (d.movie?.tmdbId === id ? { ...d, movie: m } : d)))
+      .catch(() => undefined);
+  };
+
+  const save = async () => {
+    if (!draft.movie || saving) return;
+    setSaving(true);
+    const before = data.get().entries.find((e) => e.id === draft.id);
+    const now = Date.now();
+    const has = (k: 'ticket' | 'cover') => (draft.photos[k] === undefined ? !!before?.[k] : draft.photos[k] !== null);
+    const entry: Entry = {
+      id: before?.id ?? crypto.randomUUID(),
+      date: draft.date,
+      movie: draft.movie,
+      rating: draft.rating,
+      review: draft.review.trim(),
+      place: draft.place.trim(),
+      seat: STREAMING.includes(draft.place.trim()) ? '' : draft.seat.trim(),
+      ticket: has('ticket'),
+      cover: has('cover'),
+      createdAt: before?.createdAt ?? now,
+      updatedAt: now,
+    };
+    try {
+      await saveEntry(entry, draft.photos);
+      keepDraft(null);
+      const { sel } = ui.get();
+      ui.set({ month: entry.date.slice(0, 7), sel: sel ? { day: entry.date, id: entry.id } : null });
+      notify(before ? '바꾼 내용을 저장했어요' : `${shortDate(entry.date)}에 기록했어요`);
+      onSaved();
+    } catch (e) {
+      console.error(e);
+      setSaving(false);
+      notify('저장하지 못했어요. 기기의 저장 공간을 확인하고 다시 눌러 주세요.');
+    }
+  };
+
+  if (step === 'pick') {
+    return (
+      <Pick
+        query={query}
+        setQuery={setQuery}
+        changing={!!draft.movie}
+        date={draft.date}
+        reading={reading}
+        note={note}
+        hasTicket={!!draft.photos.ticket}
+        onTicket={draft.movie ? undefined : (f) => void addTicket(f, true)}
+        onPick={pick}
+        onClose={onClose}
+        onBack={draft.movie ? () => setStep('form') : undefined}
+      />
+    );
+  }
+  return (
+    <Form
+      draft={draft}
+      change={change}
+      filled={filled}
+      today={today}
+      reading={reading}
+      note={note}
+      saving={saving}
+      onUseDate={(date) => (change({ date }), setNote(null))}
+      onTicket={(f) => void addTicket(f, false)}
+      onChangeMovie={() => (setQuery(''), setStep('pick'))}
+      onBack={draft.id ? undefined : () => setStep('pick')}
+      onClose={onClose}
+      onSave={() => void save()}
+    />
+  );
+}
+
+/* ---------- 1. Choosing the film ---------- */
+
+type Results = { state: 'idle' | 'busy' | 'ok'; hits: Hit[] } | { state: 'error'; hits: Hit[]; text: string };
+
+function Pick(p: {
+  query: string;
+  setQuery: (q: string) => void;
+  /** Replacing the film of a record that is already filled in. */
+  changing: boolean;
+  date: string;
+  reading: Reading;
+  note: Note | null;
+  hasTicket: boolean;
+  onTicket: ((f: File) => void) | undefined;
+  onPick: (m: Movie, id?: number) => void;
+  onClose: () => void;
+  onBack: (() => void) | undefined;
+}) {
+  const key = data.use((s) => s.settings.tmdbKey);
+  const [found, setFound] = useState<Results>({ state: 'idle', hits: [] });
+  const [playing, setPlaying] = useState<Hit[]>([]);
+  const q = p.query.trim();
+
+  useEffect(() => {
+    if (!key) return;
+    const stop = new AbortController();
+    nowPlaying(key, stop.signal).then(setPlaying).catch(() => undefined);
+    return () => stop.abort();
+  }, [key]);
+
+  useEffect(() => {
+    if (!q || !key) return setFound({ state: 'idle', hits: [] });
+    const stop = new AbortController();
+    setFound((f) => ({ state: 'busy', hits: f.hits }));
+    const t = setTimeout(() => {
+      searchMovies(q, key, stop.signal)
+        .then((hits) => setFound({ state: 'ok', hits }))
+        .catch((e) => {
+          if (stop.signal.aborted) return;
+          setFound({ state: 'error', hits: [], text: tmdbMessage[e instanceof TmdbError ? e.problem : 'other'] });
+        });
+    }, 280);
+    return () => {
+      clearTimeout(t);
+      stop.abort();
+    };
+  }, [q, key]);
+
+  const choose = (h: Hit) =>
+    p.onPick(
+      {
+        tmdbId: h.id,
+        title: h.title,
+        ...(h.original !== h.title && { original: h.original }),
+        ...(h.released && { year: +h.released.slice(0, 4) }),
+        ...(h.poster && { poster: h.poster }),
+      },
+      h.id,
+    );
+
+  return (
+    <>
+      <SheetHead
+        title={p.changing ? '영화 바꾸기' : longDate(p.date)}
+        left={p.onBack ? <IconButton label="뒤로" className="round" onClick={p.onBack}><ChevronLeft /></IconButton> : null}
+        right={<IconButton label="닫기" className="round" onClick={p.onClose}><X /></IconButton>}
+      />
+      <label className="search">
+        <Search aria-hidden="true" />
+        <input type="search" enterKeyHint="search" autoComplete="off" placeholder="어떤 영화를 봤나요?" aria-label="영화 제목" value={p.query} onChange={(e) => p.setQuery(e.target.value)} />
+      </label>
+      <div className="scroll">
+        {p.reading && <Progress reading={p.reading} />}
+        {p.note && !p.reading && (
+          <div className="reading-note" role="status">
+            <NoteText note={p.note} picking />
+          </div>
+        )}
+        {!q && p.onTicket && !p.reading && !p.hasTicket && (
+          <div className="ticket-start">
+            <Ticket aria-hidden="true" />
+            <p>
+              <strong>티켓이나 영수증이 있나요?</strong>
+              영화관, 좌석, 날짜를 대신 채워 드려요.
+            </p>
+            <PhotoButton camera onPick={p.onTicket}>
+              <Camera aria-hidden="true" />
+              찍기
+            </PhotoButton>
+            <PhotoButton onPick={p.onTicket}>
+              <ImageIcon aria-hidden="true" />
+              앨범
+            </PhotoButton>
+          </div>
+        )}
+        {q ? (
+          <>
+            <ul className="hits" aria-busy={found.state === 'busy'}>
+              {found.hits.map((h) => (
+                <li key={h.id}>
+                  <button type="button" className="entry-row" onClick={() => choose(h)}>
+                    <Poster movie={{ tmdbId: h.id, title: h.title, ...(h.poster && { poster: h.poster }) }} />
+                    <span className="entry-text">
+                      <strong>{h.title}</strong>
+                      <span className="entry-sub">
+                        {[h.released.slice(0, 4), h.original !== h.title && h.original].filter(Boolean).join(' · ')}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {found.state === 'error' && <p className="reading-note">{found.text}</p>}
+            {found.state === 'ok' && !found.hits.length && <p className="reading-note">‘{q}’(으)로 찾은 영화가 없어요.</p>}
+            {(found.state !== 'busy' || !key) && (
+              <button type="button" className="entry-row by-hand" onClick={() => p.onPick({ tmdbId: null, title: q })}>
+                <span className="poster plus" aria-hidden="true">+</span>
+                <span className="entry-text">
+                  <strong>‘{q}’ 직접 입력</strong>
+                  <span className="entry-sub">검색에 없는 영화를 제목만으로 기록해요</span>
+                </span>
+              </button>
+            )}
+          </>
+        ) : (
+          playing.length > 0 && (
+            <section className="playing">
+              <h3>지금 상영 중</h3>
+              <div className="poster-grid">
+                {playing.map((h) => (
+                  <button key={h.id} type="button" onClick={() => choose(h)}>
+                    <Poster movie={{ tmdbId: h.id, title: h.title, ...(h.poster && { poster: h.poster }) }} />
+                    <span>{h.title}</span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )
+        )}
+        {!key && (
+          <div className="key-note">
+            <p>포스터 자동 검색을 쓰려면 TMDB 키가 한 번 필요해요. 키가 없어도 제목을 직접 적어 기록할 수 있어요.</p>
+            <Button onClick={() => openSheet({ kind: 'settings' })}>설정에서 키 넣기</Button>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+/* ---------- 2. Rating, review, where and when ---------- */
+
+function Form(p: {
+  draft: Draft;
+  change: (c: Partial<Draft>) => void;
+  filled: ReadonlySet<string>;
+  today: string;
+  reading: Reading;
+  note: Note | null;
+  saving: boolean;
+  onUseDate: (d: string) => void;
+  onTicket: (f: File) => void;
+  onChangeMovie: () => void;
+  onBack: (() => void) | undefined;
+  onClose: () => void;
+  onSave: () => void;
+}) {
+  const { draft, change, filled } = p;
+  const movie = draft.movie!;
+  const saved = data.use((s) => s.entries).find((e) => e.id === draft.id);
+  const [picking, setPicking] = useState(false);
+  const places = usePlaces();
+  const cover = useBlobUrl(draft.photos.cover);
+  const newTicket = useBlobUrl(draft.photos.ticket);
+  const oldTicket = usePhoto(draft.photos.ticket === undefined ? saved : undefined, 'ticket');
+  const ticket = newTicket ?? oldTicket;
+  const online = STREAMING.includes(draft.place.trim());
+  // Asked only for films whose length nobody supplied: the yearly minutes depend on it.
+  const [askRuntime] = useState(!movie.runtime && movie.tmdbId === null);
+
+  const setCover = async (f: File) => {
+    try {
+      const small = await shrink(f, 900, 350_000);
+      change({ photos: { ...draft.photos, cover: small } });
+    } catch (e) {
+      notify(e instanceof PhotoError ? e.message : '이미지를 불러오지 못했어요.');
+    }
+  };
+
+  return (
+    <form
+      className="form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        p.onSave();
+      }}
+    >
+      <SheetHead
+        title={draft.id ? '기록 편집' : '영화 기록'}
+        left={
+          p.onBack ? (
+            <IconButton label="뒤로" className="round" onClick={p.onBack}><ChevronLeft /></IconButton>
+          ) : (
+            <IconButton label="닫기" className="round" onClick={p.onClose}><X /></IconButton>
+          )
+        }
+        right={<button type="submit" className="btn fill" disabled={p.saving}>저장</button>}
+      />
+      <div className="scroll form-cols">
+        <div className="form-film">
+          <Poster movie={movie} entry={draft.photos.cover === null ? undefined : saved} preview={cover} size="w500" />
+          <div>
+            <h3>{movie.title}</h3>
+            <p>{movieLine({ movie })}</p>
+            <div className="form-film-actions">
+              <Button onClick={p.onChangeMovie}>영화 바꾸기</Button>
+              <PhotoButton onPick={(f) => void setCover(f)}>포스터 바꾸기</PhotoButton>
+            </div>
+          </div>
+        </div>
+        <div className="form-fields">
+          <RatingInput value={draft.rating} onChange={(rating) => change({ rating })} />
+          <div className="group-box">
+            <textarea
+              className="review"
+              rows={2}
+              maxLength={300}
+              placeholder="한줄평"
+              aria-label="한줄평"
+              value={draft.review}
+              onChange={(e) => change({ review: e.target.value.replace(/\n/g, ' ') })}
+            />
+          </div>
+
+          {p.reading ? (
+            <Progress reading={p.reading} />
+          ) : (
+            p.note && (
+              <div className="reading-note" role="status">
+                <NoteText note={p.note} picking={false} />
+                {p.note.date && <Button onClick={() => p.onUseDate(p.note!.date!)}>본 날을 {shortDate(p.note.date)}로 바꾸기</Button>}
+              </div>
+            )
+          )}
+
+          <div className="group-box">
+            <button type="button" className={cx('row', filled.has('date') && 'filled')} aria-expanded={picking} onClick={() => setPicking(!picking)}>
+              <span className="row-label">본 날</span>
+              <span className={cx('row-value', picking && 'on')}>{longDate(draft.date, p.today)}</span>
+            </button>
+            {picking && <DayPicker value={draft.date} max={p.today} onChange={(date) => (change({ date }), setPicking(false))} />}
+            <div className={cx('place', filled.has('place') && 'filled')}>
+              <label className="row">
+                <span className="row-label">본 곳</span>
+                <input value={draft.place} maxLength={60} placeholder="영화관이나 OTT" enterKeyHint="done" onChange={(e) => change({ place: e.target.value })} />
+              </label>
+              <div className="chips" role="group" aria-label="본 곳 빠른 선택">
+                {places.map((name) => (
+                  <button key={name} type="button" aria-pressed={draft.place === name} onClick={() => change({ place: draft.place === name ? '' : name })}>
+                    {name}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {!online && (
+              <label className={cx('row', filled.has('seat') && 'filled')}>
+                <span className="row-label">좌석</span>
+                <input value={draft.seat} maxLength={60} placeholder="예) 5관 H14" enterKeyHint="done" onChange={(e) => change({ seat: e.target.value })} />
+              </label>
+            )}
+            {askRuntime && (
+              <label className="row">
+                <span className="row-label">상영 시간</span>
+                <input
+                  inputMode="numeric"
+                  maxLength={3}
+                  placeholder="분"
+                  enterKeyHint="done"
+                  value={movie.runtime ?? ''}
+                  onChange={(e) => {
+                    const n = +e.target.value.replace(/\D/g, '');
+                    const { runtime: _, ...rest } = movie;
+                    change({ movie: n ? { ...rest, runtime: n } : rest });
+                  }}
+                />
+              </label>
+            )}
+          </div>
+
+          <div className="group-box ticket-box">
+            {ticket ? (
+              <>
+                <img src={ticket} alt="첨부한 티켓 사진" />
+                <span>티켓 사진</span>
+                <PhotoButton onPick={p.onTicket}>바꾸기</PhotoButton>
+                <Button onClick={() => change({ photos: { ...draft.photos, ticket: null } })}>빼기</Button>
+              </>
+            ) : (
+              <>
+                <Ticket aria-hidden="true" />
+                <span>
+                  티켓·영수증
+                  <small>찍으면 영화관과 좌석을 채워요</small>
+                </span>
+                <PhotoButton camera onPick={p.onTicket}>
+                  <Camera aria-hidden="true" />
+                  찍기
+                </PhotoButton>
+                <PhotoButton onPick={p.onTicket}>
+                  <ImageIcon aria-hidden="true" />
+                  앨범
+                </PhotoButton>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    </form>
+  );
+}
+
