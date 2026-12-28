@@ -12,7 +12,7 @@ const CACHE = 'ocr-v1';
 const DET_SIDE = 1280;
 const REC_H = 48;
 
-export interface OcrCell { text: string; conf: number }
+export interface OcrCell { text: string; conf: number; height: number }
 export interface OcrRow { text: string; cells: OcrCell[]; height: number }
 export type OcrMessage =
   | { type: 'progress'; stage: 'download' | 'read'; value: number }
@@ -110,7 +110,7 @@ async function recognize(
   img: OffscreenCanvas,
   box: TextBox,
   turn = 0,
-): Promise<OcrCell> {
+): Promise<Omit<OcrCell, 'height'>> {
   const [bw, bh] = turn === 90 || turn === 270 ? [box.h, box.w] : [box.w, box.h];
   const w = Math.max(16, Math.min(2400, Math.round((REC_H * bw) / bh)));
   const { ctx } = canvas(w, REC_H);
@@ -160,14 +160,14 @@ self.onmessage = async (e: MessageEvent<{ image: ImageBitmap; base: string }>) =
     let turn = 0;
     if (tall) turn = (await trial(90)) >= (await trial(270)) ? 90 : 270;
     else if (sample.length && (await trial(0)) < 0.7 && (await trial(180)) > 0.8) turn = 180;
-    const items: { box: TextBox; cell: OcrCell }[] = [];
+    const items: { box: TextBox; cell: Omit<OcrCell, 'height'> }[] = [];
     for (const [i, box] of boxes.entries()) {
       const cell = await recognize(m, img, box, turn);
       if (cell.text && cell.conf >= 0.5) items.push({ box: turn ? spin(box, turn, img.width, img.height) : box, cell });
       post({ type: 'progress', stage: 'read', value: (i + 1) / boxes.length });
     }
     const rows = groupRows(items).map((r) => ({
-      cells: r.cells.map((i) => i.cell),
+      cells: r.cells.map((i) => ({ ...i.cell, height: i.box.h })),
       text: r.cells.map((i) => i.cell.text).join('  '),
       height: r.height,
     }));

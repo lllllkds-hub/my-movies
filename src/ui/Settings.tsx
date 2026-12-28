@@ -4,6 +4,7 @@ import { APP_NAME, FIREBASE, PREVIEW } from '../config';
 import { data, readPhoto, saveMany, saveSettings, signIn, signOut } from '../data/store';
 import { mergeInto } from '../data/repo';
 import { makeBackup, readBackup } from '../lib/backup';
+import { install } from '../lib/install';
 import { ask, notify } from '../lib/notice';
 import { checkKey, TmdbError, tmdbMessage } from '../lib/tmdb';
 import type { Entry } from '../lib/types';
@@ -69,6 +70,36 @@ const LinkRow = ({ label, onClick }: { label: string; onClick: () => void }) => 
     <ChevronRight aria-hidden="true" />
   </button>
 );
+
+/** How a booking screen gets here from the cinema's app: only an app on the home screen is in the share menu. */
+function Sharing({ safe }: { safe: boolean }) {
+  const { installed, offer } = install.use((s) => s);
+  return (
+    <Group
+      title="예매 화면 공유"
+      note={
+        !installed
+          ? '홈 화면에 추가하면 휴대폰의 공유 목록에 이 앱이 나와요. 예매 화면을 캡처해서 공유하면 영화, 극장, 좌석, 날짜가 채워진 채로 열려요.'
+          : safe
+            ? '공유 목록에 안 보이면 홈 화면에서 앱을 지우고 다시 추가해 주세요. 기록은 계정에 그대로 있어요.'
+            : '공유 목록에 안 보이면 하루 이틀 뒤에 다시 확인해 주세요.'
+      }
+    >
+      {offer ? (
+        <LinkRow label="홈 화면에 추가" onClick={() => void offer.prompt()} />
+      ) : (
+        <ol className="steps">
+          {(installed
+            ? ['영화관 앱에서 예매 화면을 캡처해요', `공유를 누르고 ${APP_NAME}를 골라요`, '채워진 내용을 보고 저장해요']
+            : ['휴대폰의 크롬으로 이 앱을 열어요', '오른쪽 위 메뉴(⋮)에서 홈 화면에 추가를 눌러요', '설치를 눌러요']
+          ).map((t) => (
+            <li key={t}>{t}</li>
+          ))}
+        </ol>
+      )}
+    </Group>
+  );
+}
 
 export function Settings({ onClose }: { onClose: () => void }) {
   const { where, account, entries } = {
@@ -172,6 +203,8 @@ export function Settings({ onClose }: { onClose: () => void }) {
             <KeyField />
           )}
         </Group>
+
+        {where !== 'sample' && <Sharing safe={where === 'cloud'} />}
 
         <Group title="백업" note="백업 파일에는 별점, 한줄평, 티켓 사진이 모두 들어 있어요.">
           <LinkRow label={busy ? '백업 만드는 중' : '백업 파일 저장'} onClick={() => !busy && void backup()} />

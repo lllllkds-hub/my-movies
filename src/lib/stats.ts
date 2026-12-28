@@ -72,5 +72,12 @@ export const hours = (min: number) => {
   return [h && `${h.toLocaleString('ko')}시간`, (m || !h) && `${m}분`].filter(Boolean).join(' ');
 };
 
+/** "3편 · 6시간 12분 · 예매 1편": what a month holds. Films booked for a later day are counted apart. */
+export function monthLine(films: Entry[], today: string): string {
+  const { count, minutes } = summarize(films.filter((e) => e.date <= today));
+  const booked = films.length - count;
+  return [count > 0 && `${count}편`, minutes > 0 && hours(minutes), booked > 0 && `예매 ${booked}편`].filter(Boolean).join(' · ');
+}
+
 /** A mean rating with one decimal: 4.1, 4.0 */
 export const score = (n: number) => n.toFixed(1);

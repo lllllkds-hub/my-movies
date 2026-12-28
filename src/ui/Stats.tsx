@@ -1,9 +1,8 @@
 import { useMemo, useState } from 'react';
-import { data } from '../data/store';
 import { WEEKDAYS } from '../lib/dates';
 import { counts, hours, inYear, peaks, score, summarize } from '../lib/stats';
 import { Button, cx, Empty } from './parts';
-import { ui } from './state';
+import { ui, useSeen } from './state';
 
 const MONTHS = Array.from({ length: 12 }, (_, i) => `${i + 1}`);
 
@@ -45,7 +44,7 @@ export function Bars({ values, labels, name, selected, onSelect }: {
 
 export function Stats() {
   const year = ui.use((s) => s.year);
-  const entries = data.use((s) => s.entries);
+  const entries = useSeen();
   const list = useMemo(() => inYear(entries, year), [entries, year]);
   const sum = useMemo(() => summarize(list), [list]);
   const { months, weekdays } = useMemo(() => counts(list), [list]);

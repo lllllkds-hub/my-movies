@@ -1,9 +1,9 @@
-import { ChevronLeft, ChevronRight, Pencil, Plus, Search, Ticket, Trash2, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Pencil, Plus, Search, Star, Ticket, Trash2, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { data, removeEntry, usePhoto } from '../data/store';
 import { dayOf, longDate, monthNo, monthOf, WEEKDAYS, weekdayOf } from '../lib/dates';
 import { ask, notify } from '../lib/notice';
-import { hours, inMonth, onDay, summarize } from '../lib/stats';
+import { hours, inMonth, monthLine, onDay } from '../lib/stats';
 import type { Entry } from '../lib/types';
 import { Button, Empty, Group, IconButton, Poster, Row, Stars } from './parts';
 import { Sheet, SheetHead } from './Sheet';
@@ -11,6 +11,9 @@ import { openAdd, openEdit, openEntry, openSheet, ui } from './state';
 
 export const movieLine = (e: { movie: Entry['movie'] }) =>
   [e.movie.year, e.movie.runtime && hours(e.movie.runtime), e.movie.genres?.slice(0, 2).join('·')].filter(Boolean).join(' · ');
+
+/** Marks a film that is booked and not watched yet. */
+const Booked = ({ entry }: { entry: Entry }) => (ui.use((s) => entry.date > s.today) ? <span className="tag">예매</span> : null);
 
 export const EntryRow = ({ entry, onClick, showMonth }: { entry: Entry; onClick: () => void; showMonth?: boolean }) => (
   <button type="button" className="entry-row" onClick={onClick}>
@@ -20,6 +23,7 @@ export const EntryRow = ({ entry, onClick, showMonth }: { entry: Entry; onClick:
       <span className="entry-sub">
         {showMonth && `${monthNo(entry.date)}월 `}
         {dayOf(entry.date)}일 {WEEKDAYS[weekdayOf(entry.date)]}
+        <Booked entry={entry} />
         {entry.rating > 0 && (
           <>
             <Stars value={entry.rating} size={13} />
@@ -34,10 +38,13 @@ export const EntryRow = ({ entry, onClick, showMonth }: { entry: Entry; onClick:
 export function EntryDetail({ entry, onClose, onBack }: { entry: Entry; onClose: () => void; onBack?: () => void }) {
   const ticket = usePhoto(entry, 'ticket');
   const { movie } = entry;
+  const ahead = ui.use((s) => entry.date > s.today);
   const remove = async () => {
     const ok = await ask({
       title: '기록을 삭제할까요?',
-      message: `‘${movie.title}’의 별점과 한줄평${entry.ticket ? ', 티켓 사진' : ''}이 모두 지워져요.`,
+      message: ahead
+        ? `‘${movie.title}’을(를) 달력에서 지워요. 영화관 예매는 취소되지 않아요.`
+        : `‘${movie.title}’의 별점과 한줄평${entry.ticket ? ', 티켓 사진' : ''}이 모두 지워져요.`,
       confirm: '삭제',
       danger: true,
     });
@@ -66,18 +73,27 @@ export function EntryDetail({ entry, onClose, onBack }: { entry: Entry; onClose:
         <div>
           <h2>{movie.title}</h2>
           <p className="detail-line">{movieLine(entry)}</p>
-          {entry.rating > 0 && (
+          {ahead ? (
+            <p className="detail-rating">
+              <Booked entry={entry} />
+            </p>
+          ) : entry.rating > 0 ? (
             <p className="detail-rating">
               <Stars value={entry.rating} size={22} />
               <b>{entry.rating.toFixed(1)}</b>
             </p>
+          ) : (
+            <Button className="rate" onClick={() => openEdit(entry)}>
+              <Star aria-hidden="true" />
+              별점 남기기
+            </Button>
           )}
         </div>
       </div>
       {entry.review && <blockquote>{entry.review}</blockquote>}
       <Group>
-        <Row label="본 날">{longDate(entry.date)}</Row>
-        {entry.place && <Row label="본 곳">{entry.place}</Row>}
+        <Row label={ahead ? '볼 날' : '본 날'}>{longDate(entry.date)}</Row>
+        {entry.place && <Row label={ahead ? '볼 곳' : '본 곳'}>{entry.place}</Row>}
         {entry.seat && <Row label="좌석">{entry.seat}</Row>}
         {movie.director && <Row label="감독">{movie.director}</Row>}
       </Group>
@@ -147,13 +163,13 @@ export function Selection({ onClose }: { onClose: () => void }) {
 export function MonthList() {
   const month = ui.use((s) => s.month);
   const entries = data.use((s) => s.entries);
+  const today = ui.use((s) => s.today);
   const films = useMemo(() => inMonth(entries, month).reverse(), [entries, month]);
-  const sum = summarize(films);
   return (
     <div className="month-list">
       <header>
-        <h2>{monthNo(month)}월에 본 영화</h2>
-        {films.length > 0 && <p>{[`${sum.count}편`, sum.minutes > 0 && hours(sum.minutes)].filter(Boolean).join(' · ')}</p>}
+        <h2>{monthNo(month)}월에 {month > monthOf(today) ? '볼' : '본'} 영화</h2>
+        {films.length > 0 && <p>{monthLine(films, today)}</p>}
       </header>
       {films.length ? (
         films.map((f) => <EntryRow key={f.id} entry={f} onClick={() => ui.set({ sel: { day: f.date, id: f.id } })} />)

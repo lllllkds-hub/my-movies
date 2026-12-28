@@ -1,3 +1,4 @@
+import { addDays } from './dates';
 import type { Movie } from './types';
 
 const API = 'https://api.themoviedb.org/3';
@@ -94,6 +95,25 @@ export async function nowPlaying(key: string, signal?: AbortSignal): Promise<Hit
   if (films) return films.playing();
   return (await get<{ results: RawMovie[] }>('/movie/now_playing', { region: 'KR' }, key, signal)).results.map(toHit);
 }
+
+/** Films that opened in Korean cinemas in the weeks around a day, the ones shown again included. */
+export async function inCinemas(date: string, key: string, signal?: AbortSignal): Promise<Hit[]> {
+  const films = await sample();
+  if (films) return films.playing();
+  const days = { 'release_date.gte': addDays(date, -60), 'release_date.lte': addDays(date, 14) };
+  const page = (n: number) =>
+    get<{ results: RawMovie[] }>('/discover/movie', { region: 'KR', with_release_type: '2|3', ...days, page: `${n}` }, key, signal);
+  return (await Promise.all([1, 2, 3].map(page))).flatMap((r) => r.results.map(toHit));
+}
+
+/** What the search knows about a film; the details come later. */
+export const asMovie = (h: Hit): Movie => ({
+  tmdbId: h.id,
+  title: h.title,
+  ...(h.original !== h.title && { original: h.original }),
+  ...(h.released && { year: +h.released.slice(0, 4) }),
+  ...(h.poster && { poster: h.poster }),
+});
 
 export async function movieDetails(id: number, key: string, signal?: AbortSignal): Promise<Movie> {
   const films = await sample();

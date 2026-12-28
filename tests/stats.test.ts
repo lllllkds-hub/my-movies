@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { addMonths, isDate, longDate, monthWeeks, today, weekdayOf } from '../src/lib/dates';
+import { addDays, addMonths, isDate, longDate, monthWeeks, today, weekdayOf } from '../src/lib/dates';
 import { fitGrid } from '../src/lib/grid';
-import { counts, hours, inYear, peaks, score, summarize, years } from '../src/lib/stats';
+import { counts, hours, inYear, monthLine, peaks, score, summarize, years } from '../src/lib/stats';
 import type { Entry } from '../src/lib/types';
 
 let n = 0;
@@ -37,6 +37,11 @@ describe('날짜', () => {
     expect(addMonths('2026-12', 1)).toBe('2027-01');
     expect(addMonths('2026-01', -1)).toBe('2025-12');
     expect(addMonths('2026-03', -15)).toBe('2024-12');
+  });
+  it('날을 더하고 뺄 때 달과 해, 윤년이 맞는다', () => {
+    expect(addDays('2026-12-28', 11)).toBe('2027-01-08');
+    expect(addDays('2027-03-01', -1)).toBe('2027-02-28');
+    expect(addDays('2028-02-28', 1)).toBe('2028-02-29');
   });
   it('요일과 날짜 표기', () => {
     expect(weekdayOf('2026-12-28')).toBe(1);
@@ -81,6 +86,13 @@ describe('통계', () => {
   it('기록이 없어도 올해는 고를 수 있다', () => {
     expect(years(year, 2026)).toEqual([2026, 2025]);
     expect(years([], 2027)).toEqual([2027]);
+  });
+  it('아직 보지 않은 예매는 본 편수와 시간에 넣지 않는다', () => {
+    const month = [film('2026-12-27', { runtime: 120 }), film('2026-12-28', { runtime: 100 }), film('2026-12-30', { runtime: 90 })];
+    expect(monthLine(month, '2026-12-28')).toBe('2편 · 3시간 40분 · 예매 1편');
+    expect(monthLine(month, '2026-12-30')).toBe('3편 · 5시간 10분');
+    expect(monthLine(month.slice(2), '2026-12-28')).toBe('예매 1편');
+    expect(monthLine([], '2026-12-28')).toBe('');
   });
   it('시간 표기', () => {
     expect([0, 59, 60, 125, 60000].map(hours)).toEqual(['0분', '59분', '1시간', '2시간 5분', '1,000시간']);

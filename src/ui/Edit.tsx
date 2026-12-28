@@ -1,17 +1,17 @@
 import { Camera, ChevronLeft, Image as ImageIcon, LoaderCircle, Search, Ticket, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { data, saveEntry, usePhoto } from '../data/store';
-import { longDate, shortDate } from '../lib/dates';
+import { lastBooking, longDate, shortDate } from '../lib/dates';
 import { ask, notify } from '../lib/notice';
 import { PhotoError, shrink } from '../lib/photos';
 import { CINEMAS, STREAMING } from '../lib/places';
-import { movieDetails, moviePosters, nowPlaying, searchMovies, TmdbError, tmdbMessage, type Hit } from '../lib/tmdb';
+import { asMovie, movieDetails, moviePosters, nowPlaying, searchMovies, TmdbError, tmdbMessage, type Hit } from '../lib/tmdb';
 import type { Entry, Movie, PhotoEdits } from '../lib/types';
 import type { TicketInfo } from '../receipt/parse';
 import { Button, cx, DayPicker, IconButton, Poster, RatingInput } from './parts';
 import { movieLine } from './Records';
 import { SheetHead } from './Sheet';
-import { keepDraft, openSheet, ui, type Draft } from './state';
+import { draftOf, openSheet, ui, type Draft } from './state';
 
 /** Places used before come first, the most frequent at the front. */
 function usePlaces() {
@@ -64,21 +64,26 @@ export function PhotoButton({ onPick, camera, className = 'btn soft', children }
   );
 }
 
-type Reading = { stage: 'download' | 'read'; value: number } | null;
+type Reading = { stage: 'download' | 'read' | 'film'; value: number } | null;
+const STAGE = {
+  download: '처음 한 번만 글자 인식 파일을 받고 있어요 (약 38MB)',
+  read: '티켓의 글자를 읽고 있어요',
+  film: '어떤 영화인지 찾고 있어요',
+};
 
 /** Reads a ticket photo; the recognizer is loaded only when it is first needed. */
 async function readTicket(photo: Blob, today: string, on: (r: Reading) => void): Promise<TicketInfo> {
   on({ stage: 'read', value: 0 });
   const [{ readText }, { parseTicket }] = await Promise.all([import('../receipt/ocr'), import('../receipt/parse')]);
   const rows = await readText(photo, on);
-  return parseTicket(rows, today);
+  return parseTicket(rows, today, data.get().entries.map((e) => e.place));
 }
 
 const Progress = ({ reading }: { reading: NonNullable<Reading> }) => (
   <div className="reading" role="status">
     <LoaderCircle className="spin" aria-hidden="true" />
     <span>
-      {reading.stage === 'download' ? '처음 한 번만 글자 인식 파일을 받고 있어요 (약 38MB)' : '티켓의 글자를 읽고 있어요'}
+      {STAGE[reading.stage]}
       <progress value={reading.value} max={1} />
     </span>
   </div>
@@ -88,34 +93,42 @@ const Progress = ({ reading }: { reading: NonNullable<Reading> }) => (
 interface Note {
   /** "CGV 목동 · 7관 F20, F21" */
   read: string;
-  /** What the photo did not show: "좌석" */
+  /** What the photo did not show: "좌석은" */
   missing: string;
   error?: string;
+  /** The film was found by its title on the ticket, or was even recorded on that day before. */
+  film?: 'found' | 'again';
   /** A date on the ticket that differs from the one in the form. */
   date?: string;
 }
 
-const NoteText = ({ note, picking }: { note: Note; picking: boolean }) =>
-  note.error ? (
-    <p>{note.error}</p>
-  ) : !note.read ? (
-    <p>사진에서 영화관과 좌석을 찾지 못했어요. {picking ? '영화를 고른 뒤 ' : ''}직접 적어 주세요. 사진은 함께 저장돼요.</p>
-  ) : (
-    <p>
-      <strong>{note.read}</strong>
-      {note.missing
-        ? `${note.missing}은 찾지 못했어요. ${picking ? '영화를 고른 뒤 ' : ''}직접 적어 주세요.`
-        : picking
-          ? '티켓에서 읽었어요. 이제 영화를 골라 주세요.'
-          : '티켓에서 읽었어요. 다르면 아래에서 고쳐 주세요.'}
-    </p>
-  );
+const noteText = ({ read, missing, film }: Note, picking: boolean) => {
+  if (film === 'again') return '이 날 이미 기록한 영화라서 그 기록을 열었어요. 저장하면 이 사진이 티켓 사진으로 남아요.';
+  const later = picking ? '영화를 고른 뒤 ' : '';
+  if (!read) return `사진에서 영화관과 좌석을 찾지 못했어요. ${later}직접 적어 주세요. 사진은 함께 저장돼요.`;
+  if (missing) return `${missing} 찾지 못했어요. ${later}직접 적어 주세요.`;
+  if (picking) return '티켓에서 읽었어요. 이제 영화를 골라 주세요.';
+  return `티켓에서 읽었어요. ${film ? '영화나 좌석이 다르면' : '다르면 아래에서'} 고쳐 주세요.`;
+};
+
+const NoteText = ({ note, picking }: { note: Note; picking: boolean }) => (
+  <p>
+    {note.read && <strong>{note.read}</strong>}
+    {note.error ?? noteText(note, picking)}
+  </p>
+);
 
 /** Says whether the sheet may close. The phone's back button (not `byButton`) only goes one step back. */
 export type Guard = (byButton: boolean) => Promise<boolean>;
 
-export function Edit({ draft: first, onClose, onSaved, guard }: {
+export function Edit({ draft: first, ticket, unsaved, keep, onClose, onSaved, guard }: {
   draft: Draft;
+  /** A picture to read straight away. */
+  ticket?: Blob;
+  /** `draft` was typed before the app was closed, and is not saved yet. */
+  unsaved?: boolean;
+  /** Stores the form in case the phone closes the app. */
+  keep: (d: Draft | null) => void;
   /** Leaves the form, after asking when something is unsaved. */
   onClose: () => void;
   onSaved: () => void;
@@ -125,6 +138,8 @@ export function Edit({ draft: first, onClose, onSaved, guard }: {
   const [draft, setDraft] = useState(first);
   const [step, setStep] = useState<'pick' | 'poster' | 'form'>(first.movie ? 'form' : 'pick');
   const [query, setQuery] = useState('');
+  /** The title on the ticket, when it chose the film: searched for again if that was wrong. */
+  const [title, setTitle] = useState('');
   const [reading, setReading] = useState<Reading>(null);
   const [note, setNote] = useState<Note | null>(null);
   /** Fields filled from the ticket and not touched since. */
@@ -133,7 +148,6 @@ export function Edit({ draft: first, onClose, onSaved, guard }: {
   filledNow.current = filled;
   const [saving, setSaving] = useState(false);
   const today = ui.use((s) => s.today);
-  const key = data.use((s) => s.settings.tmdbKey);
   const draftNow = useRef(draft);
   draftNow.current = draft;
   const live = useRef(true);
@@ -149,10 +163,8 @@ export function Edit({ draft: first, onClose, onSaved, guard }: {
     setFilled((f) => (Object.keys(p).some((k) => f.has(k)) ? new Set([...f].filter((k) => !(k in p))) : f));
   };
 
-  const dirty = draft !== first && (!!draft.movie || !!draft.photos.ticket);
-  useEffect(() => {
-    keepDraft(dirty && draft.movie ? draft : null);
-  }, [draft, dirty]);
+  const dirty = (unsaved || draft !== first) && (!!draft.movie || !!draft.photos.ticket);
+  useEffect(() => keep(dirty && draft.movie ? draft : null), [draft, dirty]);
   guard.current = async (byButton) => {
     if (!byButton && step !== 'form' && draft.movie) {
       setStep('form');
@@ -166,13 +178,14 @@ export function Edit({ draft: first, onClose, onSaved, guard }: {
         cancel: '계속 쓰기',
         danger: true,
       }));
-    if (ok) keepDraft(null);
+    if (ok) keep(null);
     return ok;
   };
 
-  /** Stores the photo with the record and fills in what it says. */
-  const addTicket = async (file: File, starting: boolean) => {
+  /** Stores the photo with the record and fills in what it says: the film as well, when it is the start of a record. */
+  const addTicket = async (file: Blob, starting: boolean) => {
     setNote(null);
+    setReading({ stage: 'read', value: 0 });
     try {
       const small = await shrink(file);
       if (!live.current) return;
@@ -181,23 +194,39 @@ export function Edit({ draft: first, onClose, onSaved, guard }: {
       if (!live.current) return;
       const { seatText } = await import('../receipt/parse');
       const seat = seatText(t);
-      const canDate = !!t.date && t.date <= today;
-      const d = draftNow.current;
+      const tmdbKey = data.get().settings.tmdbKey;
+      let found: { film: Hit | null; query: string } = { film: null, query: t.titles[0] ?? '' };
+      if (starting && tmdbKey && t.titles.length && !draftNow.current.movie) {
+        setReading({ stage: 'film', value: 1 });
+        const { findFilm } = await import('../receipt/film');
+        found = await findFilm(t.titles, t.date || draftNow.current.date, tmdbKey);
+        if (!live.current) return;
+      }
+      // One chosen by hand in the meantime stays.
+      const film = draftNow.current.movie ? null : found.film;
+      const again = film && data.get().entries.find((e) => e.date === t.date && e.movie.tmdbId === film.id);
+      const d = again ? draftOf(again) : draftNow.current;
       // What was typed by hand stays; only empty fields and earlier readings are filled.
       // "CGV" may still grow into "CGV 목동".
       const earlier = filledNow.current;
       const fill: Partial<Draft> = {
         ...(t.place && (earlier.has('place') || t.place.startsWith(d.place)) && { place: t.place }),
         ...(seat && (earlier.has('seat') || !d.seat) && { seat }),
-        ...(starting && canDate && { date: t.date }),
+        ...(starting && t.date && { date: t.date }),
       };
-      setDraft((now) => ({ ...now, ...fill }));
+      setDraft((now) => ({ ...now, ...(again ? { ...d, photos: now.photos } : film && { movie: asMovie(film) }), ...fill }));
       setFilled(new Set(Object.keys(fill)));
-      if (starting && t.titles[0]) setQuery(t.titles[0]);
+      if (film) {
+        setTitle(found.query);
+        setStep('form');
+        if (!again) addDetails(film.id);
+      } else if (starting) setQuery((q) => q || found.query);
+      const missing = [!t.place && '영화관', !t.seat && '좌석', starting && !t.date && '날짜'].filter(Boolean).join(', ');
       setNote({
         read: [t.place, seat].filter(Boolean).join(' · '),
-        missing: [!t.place && '영화관', !t.seat && '좌석'].filter(Boolean).join('과 '),
-        ...(!starting && canDate && t.date !== d.date && { date: t.date }),
+        missing: missing && `${missing}${missing.endsWith('날짜') ? '는' : '은'}`,
+        ...(film && { film: again ? 'again' : 'found' }),
+        ...(!starting && t.date && t.date !== d.date && { date: t.date }),
       });
     } catch (e) {
       if (!live.current) return;
@@ -212,6 +241,8 @@ export function Edit({ draft: first, onClose, onSaved, guard }: {
     }
   };
 
+  useEffect(() => void (ticket && addTicket(ticket, true)), []);
+
   /** Lets go of an own poster image: one chosen just now is dropped, one saved earlier gets deleted. */
   const withoutCover = ({ cover: _, ...photos }: PhotoEdits): PhotoEdits =>
     data.get().entries.find((e) => e.id === draft.id)?.cover ? { ...photos, cover: null } : photos;
@@ -221,8 +252,14 @@ export function Edit({ draft: first, onClose, onSaved, guard }: {
     const another = id !== undefined && id !== draft.movie?.tmdbId;
     change({ movie, ...(another && { photos: withoutCover(draft.photos) }) });
     setStep('form');
-    if (!id || !key) return;
-    movieDetails(id, key)
+    if (id) addDetails(id);
+  };
+
+  /** Fetches the running time, the genres and the director. */
+  const addDetails = (id: number) => {
+    const tmdbKey = data.get().settings.tmdbKey;
+    if (!tmdbKey) return;
+    movieDetails(id, tmdbKey)
       .then((m) => {
         if (!live.current) return;
         // The poster may have been changed while the details were on their way.
@@ -269,10 +306,10 @@ export function Edit({ draft: first, onClose, onSaved, guard }: {
     };
     try {
       await saveEntry(entry, draft.photos);
-      keepDraft(null);
+      keep(null);
       const { sel } = ui.get();
       ui.set({ month: entry.date.slice(0, 7), sel: sel ? { day: entry.date, id: entry.id } : null });
-      notify(before ? '바꾼 내용을 저장했어요' : `${shortDate(entry.date)}에 기록했어요`);
+      notify(before ? '바꾼 내용을 저장했어요' : `${shortDate(entry.date)}에 ${entry.date > today ? '볼 영화로 올렸어요' : '기록했어요'}`);
       onSaved();
     } catch (e) {
       console.error(e);
@@ -290,7 +327,7 @@ export function Edit({ draft: first, onClose, onSaved, guard }: {
         date={draft.date}
         reading={reading}
         note={note}
-        hasTicket={!!draft.photos.ticket}
+        photo={draft.photos.ticket}
         onTicket={draft.movie ? undefined : (f) => void addTicket(f, true)}
         onPick={pick}
         onClose={onClose}
@@ -310,7 +347,7 @@ export function Edit({ draft: first, onClose, onSaved, guard }: {
       saving={saving}
       onUseDate={(date) => (change({ date }), setNote(null))}
       onTicket={(f) => void addTicket(f, false)}
-      onChangeMovie={() => (setQuery(''), setStep('pick'))}
+      onChangeMovie={() => (setQuery(title), setStep('pick'))}
       onChangePoster={() => setStep('poster')}
       onBack={draft.id ? undefined : () => setStep('pick')}
       onClose={onClose}
@@ -331,7 +368,7 @@ function Pick(p: {
   date: string;
   reading: Reading;
   note: Note | null;
-  hasTicket: boolean;
+  photo: Blob | null | undefined;
   onTicket: ((f: File) => void) | undefined;
   onPick: (m: Movie, id?: number) => void;
   onClose: () => void;
@@ -340,6 +377,7 @@ function Pick(p: {
   const key = data.use((s) => s.settings.tmdbKey);
   const [found, setFound] = useState<Results>({ state: 'idle', hits: [] });
   const [playing, setPlaying] = useState<Hit[]>([]);
+  const photo = useBlobUrl(p.photo);
   const q = p.query.trim();
 
   useEffect(() => {
@@ -367,22 +405,12 @@ function Pick(p: {
     };
   }, [q, key]);
 
-  const choose = (h: Hit) =>
-    p.onPick(
-      {
-        tmdbId: h.id,
-        title: h.title,
-        ...(h.original !== h.title && { original: h.original }),
-        ...(h.released && { year: +h.released.slice(0, 4) }),
-        ...(h.poster && { poster: h.poster }),
-      },
-      h.id,
-    );
+  const choose = (h: Hit) => p.onPick(asMovie(h), h.id);
 
   return (
     <>
       <SheetHead
-        title={p.changing ? '영화 바꾸기' : longDate(p.date)}
+        title={p.changing ? '영화 바꾸기' : p.reading ? '영화 기록' : longDate(p.date)}
         left={p.onBack ? <IconButton label="뒤로" className="round" onClick={p.onBack}><ChevronLeft /></IconButton> : null}
         right={<IconButton label="닫기" className="round" onClick={p.onClose}><X /></IconButton>}
       />
@@ -391,18 +419,19 @@ function Pick(p: {
         <input type="search" enterKeyHint="search" autoComplete="off" placeholder="어떤 영화를 봤나요?" aria-label="영화 제목" value={p.query} onChange={(e) => p.setQuery(e.target.value)} />
       </label>
       <div className="scroll">
+        {p.reading && !q && photo && <img className="reading-photo" src={photo} alt="읽고 있는 티켓" />}
         {p.reading && <Progress reading={p.reading} />}
         {p.note && !p.reading && (
           <div className="reading-note" role="status">
             <NoteText note={p.note} picking />
           </div>
         )}
-        {!q && p.onTicket && !p.reading && !p.hasTicket && (
+        {!q && p.onTicket && !p.reading && !p.photo && (
           <div className="ticket-start">
             <Ticket aria-hidden="true" />
             <p>
               <strong>티켓이나 영수증이 있나요?</strong>
-              영화관, 좌석, 날짜를 대신 채워 드려요.
+              영화와 극장, 좌석, 날짜를 대신 채워 드려요.
             </p>
             <PhotoButton camera onPick={p.onTicket}>
               <Camera aria-hidden="true" />
@@ -444,7 +473,8 @@ function Pick(p: {
             )}
           </>
         ) : (
-          playing.length > 0 && (
+          playing.length > 0 &&
+          !p.reading && (
             <section className="playing">
               <h3>지금 상영 중</h3>
               <div className="poster-grid">
@@ -557,6 +587,9 @@ function Form(p: {
   const oldTicket = usePhoto(draft.photos.ticket === undefined ? saved : undefined, 'ticket');
   const ticket = newTicket ?? oldTicket;
   const online = STREAMING.includes(draft.place.trim());
+  /** Booked, not watched yet: there is nothing to rate. */
+  const ahead = draft.date > p.today;
+  const when = ahead ? '볼' : '본';
   // Asked only for films typed in by hand: the yearly minutes depend on it.
   const askRuntime = movie.tmdbId === null;
 
@@ -592,8 +625,18 @@ function Form(p: {
           </div>
         </div>
         <div className="form-fields">
-          <RatingInput value={draft.rating} onChange={(rating) => change({ rating })} />
-          <div className="group-box">
+          {ahead ? (
+            <p className="booked">
+              <Ticket aria-hidden="true" />
+              <span>
+                <strong>아직 보기 전이에요</strong>
+                달력의 {shortDate(draft.date)}에 올려 둘게요. 별점과 한줄평은 보고 나서 남겨 주세요.
+              </span>
+            </p>
+          ) : (
+            <RatingInput value={draft.rating} onChange={(rating) => change({ rating })} />
+          )}
+          <div className="group-box" hidden={ahead}>
             <textarea
               className="review"
               rows={2}
@@ -611,23 +654,23 @@ function Form(p: {
             p.note && (
               <div className="reading-note" role="status">
                 <NoteText note={p.note} picking={false} />
-                {p.note.date && <Button onClick={() => p.onUseDate(p.note!.date!)}>본 날을 {shortDate(p.note.date)}로 바꾸기</Button>}
+                {p.note.date && <Button onClick={() => p.onUseDate(p.note!.date!)}>날짜를 {shortDate(p.note.date)}로 바꾸기</Button>}
               </div>
             )
           )}
 
           <div className="group-box">
             <button type="button" className={cx('row', filled.has('date') && 'filled')} aria-expanded={picking} onClick={() => setPicking(!picking)}>
-              <span className="row-label">본 날</span>
+              <span className="row-label">{when} 날</span>
               <span className={cx('row-value', picking && 'on')}>{longDate(draft.date, p.today)}</span>
             </button>
-            {picking && <DayPicker value={draft.date} max={p.today} onChange={(date) => (change({ date }), setPicking(false))} />}
+            {picking && <DayPicker value={draft.date} max={ahead || ticket ? lastBooking(p.today) : p.today} onChange={(date) => (change({ date }), setPicking(false))} />}
             <div className={cx('place', filled.has('place') && 'filled')}>
               <label className="row">
-                <span className="row-label">본 곳</span>
+                <span className="row-label">{when} 곳</span>
                 <input value={draft.place} maxLength={60} placeholder="영화관이나 OTT" enterKeyHint="done" onChange={(e) => change({ place: e.target.value })} />
               </label>
-              <div className="chips" role="group" aria-label="본 곳 빠른 선택">
+              <div className="chips" role="group" aria-label={`${when} 곳 빠른 선택`}>
                 {places.map((name) => (
                   <button key={name} type="button" aria-pressed={draft.place === name} onClick={() => change({ place: draft.place === name ? '' : name })}>
                     {name}

@@ -1,18 +1,19 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { data } from '../data/store';
-import { addMonths, dayOf, longDate, monthNo, monthOf, monthWeeks, WEEKDAYS } from '../lib/dates';
+import { addMonths, dayOf, longDate, monthNo, monthWeeks, WEEKDAYS } from '../lib/dates';
 import type { Entry } from '../lib/types';
 import { cx, Poster } from './parts';
-import { openDay, ui } from './state';
+import { openDay, ui, useLastMonth } from './state';
 
 const Day = memo(function Day({ date, films, today, picked }: { date: string; films: Entry[] | undefined; today: string; picked: boolean }) {
   const n = films?.length ?? 0;
+  const ahead = date > today;
   return (
     <button
       type="button"
-      className={cx('day', n > 0 && 'has', date === today && 'today', picked && 'picked')}
-      disabled={date > today}
-      aria-label={`${longDate(date, today)}${n ? `, ${films!.map((f) => f.movie.title).join(', ')}` : ', 기록 추가'}`}
+      className={cx('day', n > 0 && 'has', date === today && 'today', ahead && 'ahead', picked && 'picked')}
+      disabled={ahead && !n}
+      aria-label={`${longDate(date, today)}, ${n ? `${ahead ? '예매한 영화 ' : ''}${films!.map((f) => f.movie.title).join(', ')}` : '기록 추가'}`}
       aria-current={date === today ? 'date' : undefined}
       onClick={() => openDay(date)}
     >
@@ -23,7 +24,7 @@ const Day = memo(function Day({ date, films, today, picked }: { date: string; fi
             <span className="front">
               <Poster movie={films![0]!.movie} entry={films![0]} />
               <span className="num">{dayOf(date)}</span>
-              {n > 1 && <span className="more">{n}편</span>}
+              {(n > 1 || ahead) && <span className="more">{!ahead ? `${n}편` : n > 1 ? `예매 ${n}` : '예매'}</span>}
             </span>
           </span>
         </span>
@@ -62,7 +63,7 @@ export const turnMonth = (dir: 1 | -1) => {
 /** One month at a time, with its neighbours beside it so that a swipe pulls them in. */
 export function Calendar() {
   const month = ui.use((s) => s.month);
-  const today = ui.use((s) => s.today);
+  const last = useLastMonth();
   const entries = data.use((s) => s.entries);
   const byDay = useMemo(() => {
     const m = new Map<string, Entry[]>();
@@ -70,7 +71,7 @@ export function Calendar() {
     return m;
   }, [entries]);
 
-  const months = [addMonths(month, -1), month, ...(month < monthOf(today) ? [addMonths(month, 1)] : [])];
+  const months = [addMonths(month, -1), month, ...(month < last ? [addMonths(month, 1)] : [])];
   const strip = useRef<HTMLDivElement>(null);
   const centre = () => {
     const el = strip.current;

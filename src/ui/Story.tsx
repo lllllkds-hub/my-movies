@@ -1,7 +1,6 @@
 import { X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import '../story.css';
-import { data } from '../data/store';
 import { posterImage, useTones } from '../images/load';
 import { recap, type Recap } from '../lib/recap';
 import { deep, ground, type Tone } from '../lib/tone';
@@ -11,7 +10,7 @@ import { Sheet } from './Sheet';
 import {
   Best, Choose, choose, Count, Credits, First, Genres, Last, Months, Opening, Places, Ratings, Seats, Time, Week, Words,
 } from './slides';
-import { ui } from './state';
+import { ui, useSeen } from './state';
 
 interface Slide {
   name: string;
@@ -73,7 +72,7 @@ function useBarColour(colour: string, on: boolean) {
 
 /** The year as a film: full-screen pages turned by tapping the sides, a swipe or the arrow keys. */
 export function Story({ year, open, onClose, onGone }: { year: number; open: boolean; onClose: () => void; onGone: () => void }) {
-  const entries = data.use((s) => s.entries);
+  const entries = useSeen();
   const today = ui.use((s) => s.today);
   const r = useMemo(() => recap(entries, year, today), [entries, year, today]);
   const tone = useTones(r.list);

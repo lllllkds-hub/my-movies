@@ -16,6 +16,15 @@ export const weekdayOf = (date: string) => {
   return new Date(y, m - 1, d).getDay();
 };
 
+export const addDays = (date: string, n: number) => {
+  const t = new Date(`${date}T00:00Z`);
+  t.setUTCDate(t.getUTCDate() + n);
+  return t.toISOString().slice(0, 10);
+};
+
+/** The furthest day a film can be booked for: cinemas sell tickets a few weeks ahead. */
+export const lastBooking = (today: string) => addDays(today, 100);
+
 export const addMonths = (ym: string, n: number) => {
   const [y, m] = ym.split('-').map(Number) as [number, number];
   const t = y * 12 + (m - 1) + n;

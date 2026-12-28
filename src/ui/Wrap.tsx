@@ -1,18 +1,17 @@
 import { ChevronRight, Download, Play, Share, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { APP_NAME, PREVIEW } from '../config';
-import { data } from '../data/store';
 import { monthNo, monthOf } from '../lib/dates';
 import { notify } from '../lib/notice';
 import { hours, inYear, summarize } from '../lib/stats';
 import type { Entry } from '../lib/types';
 import { Button, Empty, IconButton, Poster } from './parts';
 import { SheetHead } from './Sheet';
-import { openSheet, ui } from './state';
+import { openSheet, ui, useSeen } from './state';
 
 export function Wrap() {
   const year = ui.use((s) => s.year);
-  const entries = data.use((s) => s.entries);
+  const entries = useSeen();
   const list = useMemo(() => inYear(entries, year), [entries, year]);
   const months = useMemo(() => {
     const m = new Map<string, Entry[]>();
@@ -82,7 +81,7 @@ const PICTURE_NAME = { ticket: '티켓', wall: '포스터', credits: '크레딧'
 
 /** Draws a picture to share or save. One that was drawn before is kept while the records stay the same. */
 export function usePicture(spec: PictureSpec): Picture | 'failed' | null {
-  const entries = data.use((s) => s.entries);
+  const entries = useSeen();
   const name = spec.kind === 'month' ? spec.ym : `${spec.year}_${PICTURE_NAME[spec.kind]}`;
   const [made, setMade] = useState<{ of: Entry[]; pics: Record<string, Picture | 'failed'> }>({ of: entries, pics: {} });
   const pic = made.of === entries ? (made.pics[name] ?? null) : null;

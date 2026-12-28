@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { start } from './data/store';
+import './lib/install';
 import './styles.css';
 
 createRoot(document.getElementById('root')!).render(<App />);

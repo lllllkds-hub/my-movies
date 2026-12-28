@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fixBranch, jamoDistance, parseTicket, seatText } from '../src/receipt/parse';
+import { BRANCHES } from '../src/receipt/theaters';
 
 const TODAY = '2026-12-28';
 /** One printed row per line; two or more spaces separate cells, "# " marks big print. */
@@ -12,7 +13,7 @@ const read = (text: string) =>
       .filter(Boolean)
       .map((l) => ({
         height: l.startsWith('# ') ? 70 : 40,
-        cells: l.replace(/^# /, '').split(/\s{2,}/).map((t) => ({ text: t, conf: 1 })),
+        cells: l.replace(/^# /, '').split(/\s{2,}/).map((t) => ({ text: t })),
       })),
     TODAY,
   );
@@ -96,9 +97,21 @@ describe('영수증 읽기', () => {
     expect(t.date).toBe('2026-04-09');
   });
 
-  it('연도가 없는 날짜는 가장 가까운 과거로 본다', () => {
-    expect(read('CGV 하계\n12월 24일 (목) 19:00').date).toBe('2026-12-24');
-    expect(read('CGV 하계\n12월 30일 (수) 19:00').date).toBe('2025-12-30');
+  it('연도가 없는 날짜는 요일이 맞는 해로 보고, 요일이 없으면 가장 가까운 날로 본다', () => {
+    const date = (d: string) => read(`CGV 하계\n${d} 19:00`).date;
+    expect(date('12월 24일 (목)')).toBe('2026-12-24');
+    expect(date('12월 30일 (수)')).toBe('2026-12-30');
+    expect(date('1.8 (금)')).toBe('2027-01-08');
+    expect(date('01/08(금)')).toBe('2027-01-08');
+    expect(date('12월 30일 (화)')).toBe('2025-12-30');
+    expect(date('8월 15일 (일)')).toBe('2021-08-15');
+    expect(date('1월 5일')).toBe('2027-01-05');
+    expect(date('5월 5일')).toBe('2026-05-05');
+  });
+
+  it('석 달 넘게 남은 날짜는 잘못 읽은 것으로 본다', () => {
+    expect(read('CGV 하계\n2027-01-16 (토) 19:00').date).toBe('2027-01-16');
+    expect(read('CGV 하계\n2027-10-16 (토) 19:00').date).toBe('');
   });
 
   it('금액, 회차, 층, 시간은 좌석으로 읽지 않는다', () => {
@@ -110,6 +123,102 @@ describe('영수증 읽기', () => {
   it('영화와 상관없는 영수증에서는 아무것도 채우지 않는다', () => {
     const t = read('○○마트 역삼점\n우유 2,800원\n합계 2,800원\n2026-05-01 12:33\n신용카드');
     expect(t).toMatchObject({ place: '', hall: '', seat: '' });
+  });
+});
+
+describe('예매 화면 읽기', () => {
+  it('롯데시네마 바로티켓: 화면에 극장 이름이 지점만 있다', () => {
+    const t = read(`
+      오후 3:07  5G 36%
+      바로티켓
+      # 15 고래의 시간
+      2D(더빙)
+      인천아시아드 4관
+      2027-01-08(금)17:55~19:56
+      성인3
+      C17, C18, C19
+      예매번호281717366971`);
+    expect(t).toMatchObject({ place: '롯데시네마 인천아시아드', hall: '4관', seat: 'C17, C18, C19', date: '2027-01-08' });
+    expect(t.titles).toContain('고래의 시간');
+  });
+
+  it('표로 된 예매 내역: 이름표 옆의 값을 읽는다', () => {
+    const t = read(`
+      예매확인/취소
+      예매번호  6845-313-88192
+      영화명  마지막 상영/2D
+      극장/상영관  파주금촌/10관
+      관람일시  2026.12.24(목)2회차18:45
+      관람인원  성인3명
+      관람좌석  B열7,8,9
+      결제일시  2026.12.07`);
+    expect(t).toMatchObject({ place: '메가박스 파주금촌', hall: '10관', seat: 'B7, B8, B9', date: '2026-12-24' });
+    expect(t.titles).toEqual(['마지막 상영']);
+  });
+
+  it('알림톡: 인사말을 지점으로 읽지 않는다', () => {
+    const t = read(`
+      롯데시네마
+      알림톡 도착
+      [롯데시네마]홍*동님,예매가 완료되었습
+      니다.
+      ■ 예매번호: 2629-5670-8506-311
+      ■ 영화제목:우주 고양이
+      ■ 관람일시:2027-01-08(금)18:45
+      ■ 극장:롯데시네마속초 5관
+      ■ 좌석:L9`);
+    expect(t).toMatchObject({ place: '롯데시네마 속초', hall: '5관', seat: 'L9', date: '2027-01-08' });
+    expect(t.titles[0]).toBe('우주 고양이');
+  });
+
+  it('지갑 티켓: 이름표가 값 위에 나란히 있다', () => {
+    const t = read(`
+      메가박스  영화
+      # 등대지기
+      날짜  시간
+      2026.12.10  08:15
+      극장  상영관  좌석
+      제천  Dolby Cinema관  G9, G10`);
+    expect(t).toMatchObject({ place: '메가박스 제천', hall: '돌비 시네마', seat: 'G9, G10', date: '2026-12-10' });
+    expect(t.titles[0]).toBe('등대지기');
+  });
+
+  it('예매한 날이 아니라 볼 날을 고르고, 포스터 속 조각 글자는 제목으로 보지 않는다', () => {
+    const t = read(`
+      예매내역
+      예매  취소  매점
+      예매일 2026.12.16
+      # 북쪽으로 가
+      # 는 기차  북쪽으로 가는 기차
+      CGV부평
+      IMAX관
+      한여름 서도윤  01.14(목)10:15~12:31
+      L열16번,17번
+      예매취소  모바일티켓`);
+    expect(t).toMatchObject({ place: 'CGV 부평', hall: 'IMAX관', seat: 'L16, L17', date: '2027-01-14' });
+    expect(t.titles[0]).toBe('북쪽으로 가는 기차');
+  });
+
+  it('두 극장에 다 있는 지점은 화면의 다른 단서나 예전 기록으로 가린다', () => {
+    const place = (text: string, own: string[] = []) => parseTicket(text.split('\n').map((t) => ({ height: 40, cells: [{ text: t }] })), TODAY, own).place;
+    expect(place('바로티켓\n등대지기\n강동 4관')).toBe('롯데시네마 강동');
+    expect(place('등대지기\n강동 4관', ['CGV 목동', '메가박스 강동'])).toBe('메가박스 강동');
+    expect(place('등대지기\n강동 4관')).toBe('');
+  });
+
+  it('숫자 1로 읽힌 I열을 되살린다', () => {
+    expect(read('CGV 제주노형|3관\n2027.01.06(수)20:40~23:29\n15,16,17').seat).toBe('I5, I6, I7');
+    expect(read('CGV 광명역\n3관| 117').seat).toBe('I17');
+    expect(read('CGV 광명역\n3관\n12').seat).toBe('');
+  });
+
+  it('목록에 있는 지점 이름을 모두 알아본다', () => {
+    for (const [brand, list] of Object.entries(BRANCHES)) {
+      for (const name of list) {
+        expect(read(`${brand} ${name} 3관`).place).toBe(`${brand} ${name}`);
+        expect(read(`${brand}${name.replace(/\s/g, '')}3관`).place).toBe(`${brand} ${name}`);
+      }
+    }
   });
 });
 

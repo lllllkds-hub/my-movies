@@ -32,11 +32,19 @@ export default defineConfig(({ mode }) => {
               { src: 'icon-512.png', sizes: '512x512', type: 'image/png' },
               { src: 'icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
             ],
+            // Puts the app in the phone's share menu for pictures, once it is on the home screen.
+            share_target: {
+              action: './share',
+              method: 'POST',
+              enctype: 'multipart/form-data',
+              params: { files: [{ name: 'ticket', accept: ['image/*', '.jpg', '.jpeg', '.png', '.webp'] }] },
+            },
           },
           workbox: {
+            importScripts: ['share.js'],
             globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
             // The recognizer is large and fetched on first use; the worker caches it itself.
-            globIgnores: ['ocr/**', '**/ort-*', '**/ocr.worker-*'],
+            globIgnores: ['ocr/**', '**/ort-*', '**/ocr.worker-*', 'share.js'],
             maximumFileSizeToCacheInBytes: 3_000_000,
             cleanupOutdatedCaches: true,
             // Opened as pages of their own, not as part of the app.

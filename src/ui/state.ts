@@ -1,7 +1,10 @@
+import { useMemo } from 'react';
 import { PREVIEW } from '../config';
 import { data } from '../data/store';
 import { createStore, local } from '../lib/create-store';
 import { monthOf, today, yearOf } from '../lib/dates';
+import { notify } from '../lib/notice';
+import { takeShared } from '../lib/shared';
 import { onDay } from '../lib/stats';
 import type { Entry, Movie, PhotoEdits } from '../lib/types';
 
@@ -21,7 +24,8 @@ export interface Draft {
 }
 
 export type SheetSpec =
-  | { kind: 'edit'; draft: Draft }
+  /** `ticket` is a picture to read straight away; `unsaved` marks a form that was brought back. */
+  | { kind: 'edit'; draft: Draft; ticket?: Blob; unsaved?: boolean }
   | { kind: 'months' }
   | { kind: 'find' }
   | { kind: 'settings' }
@@ -49,6 +53,19 @@ export const ui = createStore({
   sheets: [] as OpenSheet[],
 });
 
+/** The films watched so far. One booked for a later day joins them on that day. */
+export function useSeen() {
+  const entries = data.use((s) => s.entries);
+  const today = ui.use((s) => s.today);
+  return useMemo(() => entries.filter((e) => e.date <= today), [entries, today]);
+}
+
+/** The month where the calendar ends: this one, or a later one that has a booked film. */
+export function useLastMonth() {
+  const today = ui.use((s) => s.today);
+  return data.use((s) => monthOf(s.entries.reduce((last, e) => (e.date > last ? e.date : last), today)));
+}
+
 let nextKey = 0;
 export const openSheet = (spec: SheetSpec) => ui.set({ sheets: [...ui.get().sheets, { key: ++nextKey, open: true, spec }] });
 export const closeSheet = (key: number) =>
@@ -59,11 +76,17 @@ const emptyDraft = (date: string): Draft => ({ id: null, movie: null, date, rati
 
 export const openAdd = (date = ui.get().today) => openSheet({ kind: 'edit', draft: emptyDraft(date) });
 
-export const openEdit = (e: Entry) =>
-  openSheet({
-    kind: 'edit',
-    draft: { id: e.id, movie: e.movie, date: e.date, rating: e.rating, review: e.review, place: e.place, seat: e.seat, photos: {} },
-  });
+/** Starts a record from a booking screen that was shared with the app. */
+export async function openShared() {
+  const got = await takeShared();
+  if (!got) return;
+  if (!got.picture) return notify('공유한 사진을 받지 못했어요. 한 번 더 공유해 주세요.');
+  openSheet({ kind: 'edit', draft: emptyDraft(ui.get().today), ticket: got.picture });
+  if (got.count > 1) notify('사진은 한 장씩 읽어요. 첫 번째 사진으로 시작할게요.');
+}
+
+export const draftOf = ({ id, movie, date, rating, review, place, seat }: Entry): Draft => ({ id, movie, date, rating, review, place, seat, photos: {} });
+export const openEdit = (e: Entry) => openSheet({ kind: 'edit', draft: draftOf(e) });
 
 export function openDay(day: string) {
   const films = onDay(data.get().entries, day);
@@ -74,11 +97,17 @@ export function openDay(day: string) {
 /** Shows one record, with the calendar behind it on its month. */
 export const openEntry = (e: Entry) => ui.set({ tab: 'calendar', month: monthOf(e.date), sel: { day: e.date, id: e.id } });
 
-const DRAFT = 'draft';
-/** Keeps an unfinished form in case the phone closes the app, for example while the camera is open. */
-export const keepDraft = (d: Draft | null) => PREVIEW || local.write(DRAFT, d && { ...d, photos: {} });
-export const takeDraft = () => {
-  const d = local.read<Draft>(DRAFT);
-  local.write(DRAFT, null);
-  return d;
-};
+const DRAFTS = 'draft';
+type Drafts = Record<number, Draft>;
+/** Keeps an unfinished form in case the phone closes the app: for the camera, or to take in a shared picture. */
+export function keepDraft(sheet: number, d: Draft | null) {
+  if (PREVIEW) return;
+  const { [sheet]: _, ...others } = local.read<Drafts>(DRAFTS) ?? {};
+  local.write(DRAFTS, d ? { ...others, [sheet]: { ...d, photos: {} } } : others);
+}
+/** Opens the forms that were left unfinished, the last one on top. */
+export function openDrafts() {
+  const drafts = Object.values(local.read<Drafts>(DRAFTS) ?? {});
+  local.write(DRAFTS, null);
+  for (const draft of drafts) if (draft?.movie) openSheet({ kind: 'edit', draft, unsaved: true });
+}

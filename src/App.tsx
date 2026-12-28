@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ComponentType } from 'react';
 import { FIREBASE, PREVIEW } from './config';
 import { data, signIn } from './data/store';
 import { addMonths, monthNo, monthOf, today as todayNow, yearOf } from './lib/dates';
-import { hours, inMonth, summarize, years } from './lib/stats';
+import { inMonth, monthLine, years } from './lib/stats';
 import { Calendar, turnMonth } from './ui/Calendar';
 import { Edit, type Guard } from './ui/Edit';
 import { CalendarIcon, ChartIcon, WrapIcon } from './ui/icons';
@@ -11,7 +11,7 @@ import { Button, cx, IconButton, useWide, YearTitle } from './ui/parts';
 import { Find, MonthList, Selection, TicketView } from './ui/Records';
 import { Settings } from './ui/Settings';
 import { Notices, Sheet, SheetHead } from './ui/Sheet';
-import { closeSheet, dropSheet, openAdd, openSheet, takeDraft, ui, type OpenSheet, type Tab } from './ui/state';
+import { closeSheet, dropSheet, keepDraft, openAdd, openDrafts, openShared, openSheet, ui, useLastMonth, useSeen, type OpenSheet, type Tab } from './ui/state';
 import { Stats } from './ui/Stats';
 import { Story } from './ui/Story';
 import { PictureSheet, Wrap } from './ui/Wrap';
@@ -55,7 +55,6 @@ function MonthTitle({ wide }: { wide: boolean }) {
   const month = ui.use((s) => s.month);
   const today = ui.use((s) => s.today);
   const entries = data.use((s) => s.entries);
-  const sum = summarize(inMonth(entries, month));
   const other = yearOf(`${month}-01`) !== yearOf(today);
   return (
     <div className="month-title">
@@ -66,15 +65,14 @@ function MonthTitle({ wide }: { wide: boolean }) {
           <ChevronDown aria-hidden="true" />
         </button>
       </h1>
-      {!wide && <p>{sum.count ? [`${sum.count}편`, sum.minutes > 0 && hours(sum.minutes)].filter(Boolean).join(' · ') : '기록한 영화가 없어요'}</p>}
+      {!wide && <p>{monthLine(inMonth(entries, month), today) || '기록한 영화가 없어요'}</p>}
     </div>
   );
 }
 
 function CalendarHead({ wide }: { wide: boolean }) {
   const month = ui.use((s) => s.month);
-  const today = ui.use((s) => s.today);
-  const current = month === monthOf(today);
+  const last = useLastMonth();
   return (
     <>
       <MonthTitle wide={wide} />
@@ -83,7 +81,7 @@ function CalendarHead({ wide }: { wide: boolean }) {
           <IconButton label="이전 달" onClick={() => turnMonth(-1)}>
             <ChevronLeft />
           </IconButton>
-          <IconButton label="다음 달" disabled={current} onClick={() => turnMonth(1)}>
+          <IconButton label="다음 달" disabled={month >= last} onClick={() => turnMonth(1)}>
             <ChevronRight />
           </IconButton>
         </div>
@@ -106,8 +104,8 @@ function ToToday() {
 function YearHead({ name }: { name: string }) {
   const year = ui.use((s) => s.year);
   const today = ui.use((s) => s.today);
-  const entries = data.use((s) => s.entries);
-  return <YearTitle year={year} name={name} years={years(entries, yearOf(today))} onChange={(y) => ui.set({ year: y })} />;
+  const seen = useSeen();
+  return <YearTitle year={year} name={name} years={years(seen, yearOf(today))} onChange={(y) => ui.set({ year: y })} />;
 }
 
 const Tools = () => (
@@ -124,6 +122,7 @@ const Tools = () => (
 function MonthPicker({ onClose }: { onClose: () => void }) {
   const today = ui.use((s) => s.today);
   const month = ui.use((s) => s.month);
+  const last = useLastMonth();
   const entries = data.use((s) => s.entries);
   const [year, setYear] = useState(yearOf(`${month}-01`));
   const list = Array.from({ length: 12 }, (_, i) => addMonths(`${year}-01`, i));
@@ -136,7 +135,7 @@ function MonthPicker({ onClose }: { onClose: () => void }) {
             <IconButton label="이전 연도" className="round" onClick={() => setYear(year - 1)}>
               <ChevronLeft />
             </IconButton>
-            <IconButton label="다음 연도" className="round" disabled={year >= yearOf(today)} onClick={() => setYear(year + 1)}>
+            <IconButton label="다음 연도" className="round" disabled={`${year + 1}-01` > last} onClick={() => setYear(year + 1)}>
               <ChevronRight />
             </IconButton>
           </>
@@ -149,11 +148,12 @@ function MonthPicker({ onClose }: { onClose: () => void }) {
       />
       <div className="month-grid">
         {list.map((ym) => {
-          const n = entries.filter((e) => monthOf(e.date) === ym).length;
+          const films = inMonth(entries, ym);
+          const n = films.filter((e) => e.date <= today).length;
           return (
-            <button key={ym} type="button" disabled={ym > monthOf(today)} aria-pressed={ym === month} onClick={() => (ui.set({ month: ym, sel: null }), onClose())}>
+            <button key={ym} type="button" disabled={ym > last} aria-pressed={ym === month} onClick={() => (ui.set({ month: ym, sel: null }), onClose())}>
               <strong>{monthNo(ym)}월</strong>
-              <span>{n ? `${n}편` : ' '}</span>
+              <span>{n ? `${n}편` : films.length ? '예매' : ' '}</span>
             </button>
           );
         })}
@@ -184,7 +184,7 @@ function SheetFor({ item }: { item: OpenSheet }) {
   };
   return (
     <Sheet open={open} onClose={() => void leave()} onGone={gone} label={label} size={size} className={`s-${spec.kind}`}>
-      {spec.kind === 'edit' && <Edit draft={spec.draft} onClose={() => void leave(true)} onSaved={done} guard={guard} />}
+      {spec.kind === 'edit' && <Edit {...spec} keep={(d) => keepDraft(item.key, d)} onClose={() => void leave(true)} onSaved={done} guard={guard} />}
       {spec.kind === 'months' && <MonthPicker onClose={done} />}
       {spec.kind === 'find' && <Find onClose={done} />}
       {spec.kind === 'settings' && <Settings onClose={done} />}
@@ -240,8 +240,8 @@ export function App() {
 
   useEffect(() => {
     if (phase !== 'ready') return;
-    const draft = takeDraft();
-    if (draft?.movie) openSheet({ kind: 'edit', draft });
+    openDrafts();
+    void openShared();
   }, [phase]);
 
   // The phone's status bar takes the colour of the page under it.
