@@ -1,6 +1,6 @@
 /**
- * Branch names used only to repair small misreadings ("용산아이파크물" to "용산아이파크몰").
- * A branch missing from this list is still accepted exactly as it was read.
+ * Branch names. They repair small misreadings ("용산아이파크물" to "용산아이파크몰") and tell the chain
+ * where a screen prints the branch alone. A branch missing here is still accepted as read, after the chain's name.
  */
 export const BRANCHES: Record<string, string[]> = {
   CGV: [
@@ -39,5 +39,9 @@ export const BRANCHES: Record<string, string[]> = {
     '세종청사', '천안', '제천', '충주연수', '덕천', '부산극장', '부산대', '정관', '해운대', '사상', '양산', '울산', '창원', '거창', '남원주센트럴',
     '원주', '원주센트럴', '속초', '춘천석사', '대구신세계', '대구이시아', '칠성로', '북대구', '경산하양', '경주', '구미강동', '포항', '광주상무',
     '광주하남', '목포하당', '순천', '여수웅천', '전대', '전주혁신', '첨단', '제주삼화', '제주서귀포',
+  ],
+  // Without the closed ones whose names other chains use: 동탄, 천안불당, 충주연수, 대구이시아, 성신여대입구.
+  씨네Q: [
+    '신도림', '광교상현', '남양주다산', '청라', '경주보문', '구미봉곡', '대구경산', '보은', '영덕예주', '칠곡호이', '전주영화의거리',
   ],
 };

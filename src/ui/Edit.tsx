@@ -91,32 +91,48 @@ const Progress = ({ reading }: { reading: NonNullable<Reading> }) => (
 
 /** What came of reading a ticket. */
 interface Note {
-  /** "CGV 목동 · 7관 F20, F21" */
-  read: string;
+  /** "CGV 목동" */
+  place: string;
+  /** "7관 F20, F21" */
+  seat: string;
+  /** The cinemas it may be, where the ticket shows only a branch name that several chains have. */
+  twins: string[];
   /** What the photo did not show: "좌석은" */
   missing: string;
   error?: string;
   /** The film was found by its title on the ticket, or was even recorded on that day before. */
   film?: 'found' | 'again';
+  /** The record named another chain's cinema of the same branch name. */
+  corrected?: boolean;
   /** A date on the ticket that differs from the one in the form. */
   date?: string;
 }
 
-const noteText = ({ read, missing, film }: Note, picking: boolean) => {
-  if (film === 'again') return '이 날 이미 기록한 영화라서 그 기록을 열었어요. 저장하면 이 사진이 티켓 사진으로 남아요.';
+const noteText = ({ place, seat, twins, missing, film, corrected }: Note, picking: boolean) => {
+  if (film === 'again') {
+    const next = corrected ? '영화관을 고쳤으니 확인하고 저장해 주세요.' : '저장하면 이 사진이 티켓 사진으로 남아요.';
+    return `이 날 이미 기록한 영화라서 그 기록을 열었어요. ${next}`;
+  }
   const later = picking ? '영화를 고른 뒤 ' : '';
-  if (!read) return `사진에서 영화관과 좌석을 찾지 못했어요. ${later}직접 적어 주세요. 사진은 함께 저장돼요.`;
+  if (!place && !seat && !twins.length) return `사진에서 영화관과 좌석을 찾지 못했어요. ${later}직접 적어 주세요. 사진은 함께 저장돼요.`;
+  if (!place && twins.length && !picking) {
+    return `지점 이름이 같은 영화관이 여러 곳이에요. 어디인지 골라 주세요.${missing && ` ${missing} 찾지 못했어요.`}`;
+  }
   if (missing) return `${missing} 찾지 못했어요. ${later}직접 적어 주세요.`;
   if (picking) return '티켓에서 읽었어요. 이제 영화를 골라 주세요.';
+  if (twins.length) return '티켓에 영화관 이름이 없어서 지점 이름으로 골랐어요. 다르면 바꿔 주세요.';
   return `티켓에서 읽었어요. ${film ? '영화나 좌석이 다르면' : '다르면 아래에서'} 고쳐 주세요.`;
 };
 
 const NoteText = ({ note, picking }: { note: Note; picking: boolean }) => (
   <p>
-    {note.read && <strong>{note.read}</strong>}
+    {(note.place || note.seat) && <strong>{[note.place, note.seat].filter(Boolean).join(' · ')}</strong>}
     {note.error ?? noteText(note, picking)}
   </p>
 );
+
+/** "롯데시네마 신도림" and "씨네Q 신도림" */
+const sameBranch = (a: string, b: string) => a !== b && a.includes(' ') && a.slice(a.indexOf(' ')) === b.slice(b.indexOf(' '));
 
 /** Says whether the sheet may close. The phone's back button (not `byButton`) only goes one step back. */
 export type Guard = (byButton: boolean) => Promise<boolean>;
@@ -207,10 +223,11 @@ export function Edit({ draft: first, ticket, unsaved, keep, onClose, onSaved, gu
       const again = film && data.get().entries.find((e) => e.date === t.date && e.movie.tmdbId === film.id);
       const d = again ? draftOf(again) : draftNow.current;
       // What was typed by hand stays; only empty fields and earlier readings are filled.
-      // "CGV" may still grow into "CGV 목동".
+      // "CGV" may still grow into "CGV 목동", and a saved cinema may have been misread for its namesake.
       const earlier = filledNow.current;
+      const corrected = !!d.id && sameBranch(d.place, t.place);
       const fill: Partial<Draft> = {
-        ...(t.place && (earlier.has('place') || t.place.startsWith(d.place)) && { place: t.place }),
+        ...(t.place && (corrected || earlier.has('place') || t.place.startsWith(d.place)) && { place: t.place }),
         ...(seat && (earlier.has('seat') || !d.seat) && { seat }),
         ...(starting && t.date && { date: t.date }),
       };
@@ -221,9 +238,12 @@ export function Edit({ draft: first, ticket, unsaved, keep, onClose, onSaved, gu
         setStep('form');
         if (!again) addDetails(film.id);
       } else if (starting) setQuery((q) => q || found.query);
-      const missing = [!t.place && '영화관', !t.seat && '좌석', starting && !t.date && '날짜'].filter(Boolean).join(', ');
+      const missing = [!t.place && !t.twins.length && '영화관', !t.seat && '좌석', starting && !t.date && '날짜'].filter(Boolean).join(', ');
       setNote({
-        read: [t.place, seat].filter(Boolean).join(' · '),
+        place: t.place,
+        seat,
+        twins: t.twins,
+        corrected,
         missing: missing && `${missing}${missing.endsWith('날짜') ? '는' : '은'}`,
         ...(film && { film: again ? 'again' : 'found' }),
         ...(!starting && t.date && t.date !== d.date && { date: t.date }),
@@ -232,7 +252,9 @@ export function Edit({ draft: first, ticket, unsaved, keep, onClose, onSaved, gu
       if (!live.current) return;
       if (!(e instanceof PhotoError)) console.error(e);
       setNote({
-        read: '',
+        place: '',
+        seat: '',
+        twins: [],
         missing: '',
         error: e instanceof PhotoError ? e.message : '글자를 읽지 못했어요. 인터넷 연결을 확인하고 다시 시도하거나 직접 적어 주세요.',
       });
@@ -346,6 +368,7 @@ export function Edit({ draft: first, ticket, unsaved, keep, onClose, onSaved, gu
       note={note}
       saving={saving}
       onUseDate={(date) => (change({ date }), setNote(null))}
+      onUsePlace={(place) => (change({ place }), setNote((n) => n && { ...n, place, twins: [] }))}
       onTicket={(f) => void addTicket(f, false)}
       onChangeMovie={() => (setQuery(title), setStep('pick'))}
       onChangePoster={() => setStep('poster')}
@@ -570,6 +593,7 @@ function Form(p: {
   note: Note | null;
   saving: boolean;
   onUseDate: (d: string) => void;
+  onUsePlace: (place: string) => void;
   onTicket: (f: File) => void;
   onChangeMovie: () => void;
   onChangePoster: () => void;
@@ -582,6 +606,8 @@ function Form(p: {
   const saved = data.use((s) => s.entries).find((e) => e.id === draft.id);
   const [picking, setPicking] = useState(false);
   const places = usePlaces();
+  /** Other cinemas of that branch name, as long as none of another name was typed. */
+  const twins = !draft.place || p.note?.twins.includes(draft.place) ? (p.note?.twins.filter((t) => t !== draft.place) ?? []) : [];
   const cover = useBlobUrl(draft.photos.cover);
   const newTicket = useBlobUrl(draft.photos.ticket);
   const oldTicket = usePhoto(draft.photos.ticket === undefined ? saved : undefined, 'ticket');
@@ -654,6 +680,9 @@ function Form(p: {
             p.note && (
               <div className="reading-note" role="status">
                 <NoteText note={p.note} picking={false} />
+                {twins.map((place) => (
+                  <Button key={place} onClick={() => p.onUsePlace(place)}>{draft.place ? `${place.split(' ')[0]}로 바꾸기` : place}</Button>
+                ))}
                 {p.note.date && <Button onClick={() => p.onUseDate(p.note!.date!)}>날짜를 {shortDate(p.note.date)}로 바꾸기</Button>}
               </div>
             )

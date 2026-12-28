@@ -1452,7 +1452,7 @@ li + li > .entry-row::before,
   font-weight: 600;
 }
 .reading-note .btn {
-  margin-top: 8px;
+  margin: 8px 8px 0 0;
   background: rgb(118 118 128 / 0.16);
 }
 .reading-photo {

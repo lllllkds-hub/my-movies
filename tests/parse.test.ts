@@ -199,11 +199,54 @@ describe('예매 화면 읽기', () => {
     expect(t.titles[0]).toBe('북쪽으로 가는 기차');
   });
 
-  it('두 극장에 다 있는 지점은 화면의 다른 단서나 예전 기록으로 가린다', () => {
-    const place = (text: string, own: string[] = []) => parseTicket(text.split('\n').map((t) => ({ height: 40, cells: [{ text: t }] })), TODAY, own).place;
-    expect(place('바로티켓\n등대지기\n강동 4관')).toBe('롯데시네마 강동');
-    expect(place('등대지기\n강동 4관', ['CGV 목동', '메가박스 강동'])).toBe('메가박스 강동');
-    expect(place('등대지기\n강동 4관')).toBe('');
+  it('씨네Q: 화면에 지점 이름만 있어도 이름이 같은 롯데시네마로 읽지 않는다', () => {
+    const t = read(`
+      10:32  82%
+      모바일티켓
+      # 등대지기
+      2D(자막)·15세이상관람가
+      신도림 3관
+      2026.12.30(수)19:20~21:35
+      F7,F8
+      예매번호 1001-3012-0457`);
+    expect(t).toMatchObject({ place: '씨네Q 신도림', hall: '3관', seat: 'F7, F8', date: '2026-12-30' });
+    expect(t.twins).toEqual(['롯데시네마 신도림', '씨네Q 신도림']);
+    expect(t.titles[0]).toBe('등대지기');
+    const table = read('예매내역\n영화명  등대지기\n관람극장  신도림점\n상영관  6관\n관람일시  2026-12-30(수)19:20\n좌석번호  F열 07번,F열 08번');
+    expect(table).toMatchObject({ place: '씨네Q 신도림', hall: '6관', seat: 'F7, F8' });
+  });
+
+  it('씨네Q: 이름이나 특별관이 있으면 다른 영화관일 수 없다', () => {
+    for (const text of ['CINE Q\n등대지기\n신도림 5관', '등대지기\n신도림(RESERVE)3관', '등대지기\n신도림 | (SUITE)7관', '씨네큐 신도림 10관', '씨네오 신도림 10관', '[씨네Q] 예매가 완료되었습니다.\n■ 극장 : 신도림 3관']) {
+      expect(read(text), text).toMatchObject({ place: '씨네Q 신도림', twins: [] });
+    }
+    expect(read('바로티켓\n등대지기\n신도림 4관')).toMatchObject({ place: '롯데시네마 신도림', twins: [] });
+    expect(read('롯데시네마 신도림 4관')).toMatchObject({ place: '롯데시네마 신도림', twins: [] });
+    expect(read('씨네큐브 광화문\n1관').place).not.toContain('씨네Q');
+  });
+
+  it('두 극장에 다 있는 지점은 화면의 다른 단서나 예전 기록으로 가리고, 모르면 고르게 한다', () => {
+    const place = (text: string, own: string[] = []) => {
+      const t = parseTicket(text.split('\n').map((c) => ({ height: 40, cells: [{ text: c }] })), TODAY, own);
+      return [t.place, ...t.twins];
+    };
+    const both = ['롯데시네마 강동', '메가박스 강동'];
+    expect(place('바로티켓\n등대지기\n강동 4관')).toEqual(['롯데시네마 강동']);
+    expect(place('등대지기\n강동 4관', ['CGV 목동', '메가박스 강동'])).toEqual(['메가박스 강동']);
+    expect(place('등대지기\n강동 4관', ['메가박스 강동', '롯데시네마 강동'])).toEqual(['롯데시네마 강동', ...both]);
+    expect(place('등대지기\n강동 4관')).toEqual(['', ...both]);
+    // Once saved as 씨네Q's there is nothing left to ask. A record of its namesake alone may be the earlier misreading.
+    expect(place('등대지기\n신도림 3관', ['씨네Q 신도림'])).toEqual(['씨네Q 신도림']);
+    expect(place('등대지기\n신도림 3관', ['롯데시네마 신도림'])).toEqual(['씨네Q 신도림', '롯데시네마 신도림', '씨네Q 신도림']);
+    expect(place('바로티켓\n등대지기\n신도림 4관', ['씨네Q 신도림'])).toEqual(['롯데시네마 신도림']);
+  });
+
+  it('다른 영화관에만 있는 지점을 씨네Q로 읽지 않는다', () => {
+    for (const [brand, list] of Object.entries(BRANCHES)) {
+      for (const name of list) {
+        if (brand !== '씨네Q' && !BRANCHES['씨네Q']!.includes(name)) expect(read(`등대지기\n${name} 3관`).place, name).not.toContain('씨네Q');
+      }
+    }
   });
 
   it('숫자 1로 읽힌 I열을 되살린다', () => {

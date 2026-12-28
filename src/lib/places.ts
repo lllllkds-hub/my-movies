@@ -1,6 +1,6 @@
 import type { Entry } from './types';
 
-export const CINEMAS = ['CGV', '롯데시네마', '메가박스'];
+export const CINEMAS = ['CGV', '롯데시네마', '메가박스', '씨네Q'];
 export const STREAMING = ['넷플릭스', '티빙', '웨이브', '쿠팡플레이', '디즈니+', '왓챠'];
 
 const CHAIN = /cgv|롯데\s?시네마|lotte\s?cinema|메가박스|megabox|씨네\s?q/i;

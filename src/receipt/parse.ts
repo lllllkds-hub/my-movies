@@ -5,6 +5,8 @@ import { BRANCHES } from './theaters';
 export interface TicketInfo {
   /** "CGV 용산아이파크몰" */
   place: string;
+  /** All cinemas it may be, where chains share the branch name and neither the ticket nor the records tell: "씨네Q 신도림", "롯데시네마 신도림". */
+  twins: string[];
   /** "IMAX관" or "5관" */
   hall: string;
   /** "H14, H15", or "다열 7번" where rows are not lettered */
@@ -143,17 +145,19 @@ const BRANDS: [string, RegExp][] = [
   ['CGV', /[CＣ(]\s?G\s?V|씨지브이|씨제이\s?씨지브이/i],
   ['롯데시네마', /[롯룻롤룟]\s?데\s?[시씨]\s?[네내]\s?마|L[O0]TTE\s?CINEMA/i],
   ['메가박스', /[메매]\s?가\s?박\s?[스수]|MEGA\s?B[O0]X/i],
-  ['씨네Q', /[씨시]네\s?Q|CINE\s?Q/i],
+  // 씨네큐브 is another cinema.
+  ['씨네Q', /[씨시]네\s?(?:Q|큐(?!브)|[오O0](?![가-힣A-Za-z0-9]))|CINE\s?Q/i],
 ];
 
 const INDIE =
   /씨네큐브|에무시네마|아트하우스\s?모모|라이카\s?시네마|더숲\s?아트\s?시네마|필름포럼|서울아트시네마|시네마테크|인디스페이스|상상마당\s?시네마|이봄씨어터|영화의전당|오오극장|인디플러스|아트나인|KU\s?시네마|자동차\s?극장|[가-힣A-Za-z]{2,10}\s?(?:시네마|씨네마|극장)$/;
 
-/** Printed only by one chain: tells apart branches that two chains have ("강동"). */
+/** Printed only by one chain: tells apart branches that two chains have ("강동", "신도림"). */
 const TELLTALE: Record<string, RegExp> = {
   CGV: /CJ\s?ONE|(?:SCREEN\s?X|4DX|IMAX)\s?관|템퍼|쉐프|(?<!\d)\d{4}-\d{4}-\d{4}-\d{3}(?!\d)/i,
   롯데시네마: /바로\s?티켓|엘포인트|L\.?\s?(?:POINT|PAY)|(?:수퍼|슈퍼)\s?(?:플렉스|LED|S)|샤롯데|광음|컬러리움/i,
   메가박스: /돌비|DOLBY\s?CINEMA|부티크|MX4D|르\s?리클|(?<!\d)\d{4}-\d{3}-\d{5}(?!\d)/i,
+  씨네Q: /(?<![A-Z])(?:RESERVE|SUITE)(?![A-Z])|리저브|스위트/i,
 };
 
 const inList = (brand: string, branch: string) => !!BRANCHES[brand]?.includes(branch);
@@ -169,8 +173,11 @@ function branchIn(text: string, brand: string): string {
   return fixBranch(brand, tidyBranch(cut < 0 ? text : text.slice(0, cut)));
 }
 
+type Place = Pick<TicketInfo, 'place' | 'twins'>;
+
 /** `own` are the cinemas in earlier records, which settle what the ticket leaves open. */
-function findPlace(lines: Line[], own: string[]): string {
+function findPlace(lines: Line[], own: string[]): Place {
+  const sure = (place: string): Place => ({ place, twins: [] });
   const brands: string[] = [];
   let brandAt = -1;
   let unlisted = '';
@@ -182,20 +189,31 @@ function findPlace(lines: Line[], own: string[]): string {
       if (!brands.includes(hit.name)) brands.push(hit.name);
       const rest = cell.slice(hit.m.index + hit.m[0].length).replace(/^[\s\-·.]+/, '');
       const branch = branchIn(rest, hit.name);
-      if (inList(hit.name, branch)) return `${hit.name} ${branch}`;
+      if (inList(hit.name, branch)) return sure(`${hit.name} ${branch}`);
       // "[CGV]홍*동님, 예매가 …" goes on with a sentence, not with a branch.
       if (branch && !unlisted && !/^[\])]/.test(rest)) unlisted = `${hit.name} ${branch}`;
     }
   }
+  let undecided: string[] = [];
   /** The chain's own app leaves its name out: "전주평화 6관" can only be 롯데시네마. */
-  const chainOf = (cell: string) => {
-    const all = Object.keys(BRANCHES).map((brand) => ({ brand, branch: branchIn(cell, brand) })).filter((x) => inList(x.brand, x.branch));
-    const seen = all.find((x) => brands.includes(x.brand));
-    if (seen || brands.length) return seen;
-    if (all.length < 2) return all[0];
+  const chainOf = (cell: string): Place | undefined => {
+    const all = Object.keys(BRANCHES)
+      .map((brand) => ({ brand, branch: branchIn(cell, brand) }))
+      .filter((x) => inList(x.brand, x.branch))
+      .map((x) => ({ brand: x.brand, place: `${x.brand} ${x.branch}` }));
+    const seen = brands.length ? all.find((x) => brands.includes(x.brand)) : all.length === 1 ? all[0] : undefined;
+    if (seen || brands.length || !all.length) return seen && sure(seen.place);
     const text = lines.map((l) => l.text).join('\n');
     const told = all.filter((x) => TELLTALE[x.brand]!.test(text));
-    return told.length === 1 ? told[0] : all.find((x) => own.includes(`${x.brand} ${x.branch}`));
+    if (told.length === 1) return sure(told[0]!.place);
+    // The screens of the other chains carry one of those marks or the name. One with neither is taken for 씨네Q's.
+    const known = all.filter((x) => own.includes(x.place));
+    const likely = all.find((x) => x.brand === '씨네Q') ?? known[0];
+    if (known.length === 1 && known[0] === likely) return sure(likely!.place);
+    const twins = all.map((x) => x.place);
+    if (likely) return { place: likely.place, twins };
+    if (!undecided.length) undecided = twins;
+    return undefined;
   };
   const isHall = (s = '') => HALL_NUM.test(s) || HALL_SPECIAL.test(s);
   const spots = lines.flatMap((l, i) =>
@@ -204,27 +222,27 @@ function findPlace(lines: Line[], own: string[]): string {
   for (const near of [0, 1]) {
     for (const spot of spots) {
       const hit = spot.near === near && chainOf(spot.c);
-      if (hit) return `${hit.brand} ${hit.branch}`;
+      if (hit) return hit;
     }
   }
-  if (unlisted) return unlisted;
+  if (unlisted) return sure(unlisted);
   if (brands.length) {
     // The logo stood alone: the branch is often the neighbouring line, if it is a known one.
     for (const j of [brandAt, brandAt + 1, brandAt + 2, brandAt - 1]) {
       for (const cell of lines[j]?.cells ?? []) {
         const hit = chainOf(cell);
-        if (hit) return `${hit.brand} ${hit.branch}`;
+        if (hit) return hit;
       }
     }
-    return brands[0]!;
+    return sure(brands[0]!);
   }
   for (const line of lines) {
     for (const cell of line.cells) {
       const head = cell.split(/[|/\[(]|\s\d{1,2}\s?관/)[0]!.trim();
-      if (head.length <= 18 && INDIE.test(head)) return head;
+      if (head.length <= 18 && INDIE.test(head)) return sure(head);
     }
   }
-  return '';
+  return { place: '', twins: undecided };
 }
 
 function tidyBranch(s: string): string {
@@ -432,8 +450,8 @@ type Rows = { cells: { text: string; height?: number }[]; height: number }[];
 /** Pulls the cinema, seat, date and likely titles out of recognized text rows. */
 export function parseTicket(rows: Rows, today: string, own: string[] = []): TicketInfo {
   const lines = toLines(rows);
-  const place = findPlace(lines, own);
-  return { place, hall: findHall(lines), seat: findSeats(lines, place), date: findDate(lines, today), titles: findTitles(lines, place) };
+  const { place, twins } = findPlace(lines, own);
+  return { place, twins, hall: findHall(lines), seat: findSeats(lines, place), date: findDate(lines, today), titles: findTitles(lines, place) };
 }
 
 /** "IMAX관 H14, H15", the text shown in the seat field. */
