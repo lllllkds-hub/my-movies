@@ -139,7 +139,7 @@ function stars(ctx: Ctx, value: number, x: number, y: number, size: number) {
 }
 
 async function sheet() {
-  await Promise.all([400, 600, 700, 800].map((w) => document.fonts.load(font(40, w), '본영화 2026')));
+  await Promise.all([400, 600, 700, 800].map((w) => document.fonts.load(font(40, w), `${APP_NAME} 2026`)));
   const c = document.createElement('canvas');
   c.width = W;
   c.height = H;
