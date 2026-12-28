@@ -37,9 +37,14 @@ interface RawDetails extends RawMovie {
   credits?: { crew: { job: string; name: string }[] };
 }
 
+interface RawPoster {
+  file_path: string;
+  iso_639_1: string | null;
+}
+
 async function get<T>(path: string, params: Record<string, string>, key: string, signal?: AbortSignal): Promise<T> {
   const url = new URL(API + path);
-  for (const [k, v] of Object.entries({ language: 'ko-KR', ...params })) url.searchParams.set(k, v);
+  for (const [k, v] of Object.entries({ language: 'ko-KR', ...params })) if (v) url.searchParams.set(k, v);
   // The short "API Key" goes in the address, the long "Read Access Token" in a header.
   const token = key.length > 60;
   if (!token) url.searchParams.set('api_key', key);
@@ -104,6 +109,16 @@ export async function movieDetails(id: number, key: string, signal?: AbortSignal
     ...(m.poster_path && { poster: m.poster_path }),
     ...directors(m),
   };
+}
+
+/** Every poster of a film, re-releases included: the Korean ones first, then those without words, then the rest. */
+export async function moviePosters(id: number, key: string, signal?: AbortSignal): Promise<string[]> {
+  const films = await sample();
+  if (films) return films.posters(id);
+  // Asked for in one language, TMDB leaves out the posters in all the others.
+  const { posters } = await get<{ posters: RawPoster[] }>(`/movie/${id}/images`, { language: '' }, key, signal);
+  const rank = (p: RawPoster) => (p.iso_639_1 === 'ko' ? 0 : p.iso_639_1 ? 2 : 1);
+  return posters.sort((a, b) => rank(a) - rank(b)).map((p) => p.file_path);
 }
 
 const directors = (m: RawDetails) => {

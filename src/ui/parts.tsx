@@ -30,9 +30,11 @@ interface PosterProps {
   /** An image that is chosen but not saved yet. */
   preview?: string | null;
   size?: 'w342' | 'w500';
+  /** Loads the image only once it is about to come into view, for long lists. */
+  lazy?: boolean;
 }
 
-export const Poster = memo(function Poster({ movie, entry, preview, size = 'w342' }: PosterProps) {
+export const Poster = memo(function Poster({ movie, entry, preview, size = 'w342', lazy }: PosterProps) {
   const own = usePhoto(entry, 'cover');
   const src = preview ?? own ?? posterUrl(movie.poster, size);
   const [broken, setBroken] = useState<string | null>(null);
@@ -47,6 +49,7 @@ export const Poster = memo(function Poster({ movie, entry, preview, size = 'w342
   return (
     <img
       className="poster"
+      {...(lazy && { loading: 'lazy' as const })}
       src={src}
       alt=""
       draggable={false}

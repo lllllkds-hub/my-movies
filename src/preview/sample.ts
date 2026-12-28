@@ -117,4 +117,5 @@ export const catalog = {
   search: async (q: string) => movies.filter((m) => bare(m.title).includes(bare(q))).map(hit),
   playing: async () => ['고래의 시간', '마지막 상영', '우주 고양이', '북쪽으로 가는 기차', '레몬 선셋', '겨울 정원', '은하 배달부', '제4의 문', '골목의 재즈'].map((t) => hit(film(t))),
   details: async (id: number) => movies.find((m) => m.tmdbId === id)!,
+  posters: async (id: number) => [movies.find((m) => m.tmdbId === id)!.poster!],
 };

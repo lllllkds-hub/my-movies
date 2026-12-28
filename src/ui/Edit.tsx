@@ -4,8 +4,8 @@ import { data, saveEntry, usePhoto } from '../data/store';
 import { longDate, shortDate } from '../lib/dates';
 import { ask, notify } from '../lib/notice';
 import { PhotoError, shrink } from '../lib/photos';
-import { movieDetails, nowPlaying, searchMovies, TmdbError, tmdbMessage, type Hit } from '../lib/tmdb';
-import type { Entry, Movie } from '../lib/types';
+import { movieDetails, moviePosters, nowPlaying, searchMovies, TmdbError, tmdbMessage, type Hit } from '../lib/tmdb';
+import type { Entry, Movie, PhotoEdits } from '../lib/types';
 import type { TicketInfo } from '../receipt/parse';
 import { Button, cx, DayPicker, IconButton, Poster, RatingInput } from './parts';
 import { movieLine } from './Records';
@@ -38,7 +38,7 @@ function useBlobUrl(blob: Blob | null | undefined) {
   return url;
 }
 
-export function PhotoButton({ onPick, camera, className, children }: {
+export function PhotoButton({ onPick, camera, className = 'btn soft', children }: {
   onPick: (f: File) => void;
   camera?: boolean;
   className?: string;
@@ -47,7 +47,7 @@ export function PhotoButton({ onPick, camera, className, children }: {
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
-      <button type="button" className={cx('btn soft', className)} onClick={() => input.current!.click()}>
+      <button type="button" className={className} onClick={() => input.current!.click()}>
         {children}
       </button>
       <input
@@ -113,16 +113,19 @@ const NoteText = ({ note, picking }: { note: Note; picking: boolean }) =>
     </p>
   );
 
+/** Says whether the sheet may close. The phone's back button (not `byButton`) only goes one step back. */
+export type Guard = (byButton: boolean) => Promise<boolean>;
+
 export function Edit({ draft: first, onClose, onSaved, guard }: {
   draft: Draft;
   /** Leaves the form, after asking when something is unsaved. */
   onClose: () => void;
   onSaved: () => void;
   /** Lets the sheet ask before throwing away what was typed. */
-  guard: React.RefObject<(() => Promise<boolean>) | null>;
+  guard: React.RefObject<Guard | null>;
 }) {
   const [draft, setDraft] = useState(first);
-  const [step, setStep] = useState<'pick' | 'form'>(first.movie ? 'form' : 'pick');
+  const [step, setStep] = useState<'pick' | 'poster' | 'form'>(first.movie ? 'form' : 'pick');
   const [query, setQuery] = useState('');
   const [reading, setReading] = useState<Reading>(null);
   const [note, setNote] = useState<Note | null>(null);
@@ -148,11 +151,15 @@ export function Edit({ draft: first, onClose, onSaved, guard }: {
     setFilled((f) => (Object.keys(p).some((k) => f.has(k)) ? new Set([...f].filter((k) => !(k in p))) : f));
   };
 
-  const dirty = draft !== first && (step === 'form' || !!draft.photos.ticket);
+  const dirty = draft !== first && (!!draft.movie || !!draft.photos.ticket);
   useEffect(() => {
     keepDraft(dirty && draft.movie ? draft : null);
   }, [draft, dirty]);
-  guard.current = async () => {
+  guard.current = async (byButton) => {
+    if (!byButton && step !== 'form' && draft.movie) {
+      setStep('form');
+      return false;
+    }
     const ok =
       !dirty ||
       (await ask({
@@ -207,13 +214,39 @@ export function Edit({ draft: first, onClose, onSaved, guard }: {
     }
   };
 
+  /** Lets go of an own poster image: one chosen just now is dropped, one saved earlier gets deleted. */
+  const withoutCover = ({ cover: _, ...photos }: PhotoEdits): PhotoEdits =>
+    data.get().entries.find((e) => e.id === draft.id)?.cover ? { ...photos, cover: null } : photos;
+
   const pick = (movie: Movie, id?: number) => {
-    change({ movie });
+    // An own image belongs to the film it was chosen for. A title typed by hand may still be that film.
+    const another = id !== undefined && id !== draft.movie?.tmdbId;
+    change({ movie, ...(another && { photos: withoutCover(draft.photos) }) });
     setStep('form');
     if (!id || !key) return;
     movieDetails(id, key)
-      .then((m) => live.current && setDraft((d) => (d.movie?.tmdbId === id ? { ...d, movie: m } : d)))
+      .then((m) => {
+        if (!live.current) return;
+        // The poster may have been changed while the details were on their way.
+        setDraft((d) => (d.movie?.tmdbId === id ? { ...d, movie: { ...m, ...(d.movie.poster && { poster: d.movie.poster }) } } : d));
+      })
       .catch(() => undefined);
+  };
+
+  const pickPoster = (poster: string) => {
+    change({ movie: { ...draft.movie!, poster }, photos: withoutCover(draft.photos) });
+    setStep('form');
+  };
+
+  const ownPoster = async (f: File) => {
+    try {
+      const small = await shrink(f, 900, 350_000);
+      if (!live.current) return;
+      setDraft((d) => ({ ...d, photos: { ...d.photos, cover: small } }));
+      setStep('form');
+    } catch (e) {
+      notify(e instanceof PhotoError ? e.message : '이미지를 불러오지 못했어요.');
+    }
   };
 
   const save = async () => {
@@ -266,6 +299,7 @@ export function Edit({ draft: first, onClose, onSaved, guard }: {
       />
     );
   }
+  if (step === 'poster') return <PosterPick draft={draft} onPick={pickPoster} onOwn={(f) => void ownPoster(f)} onBack={() => setStep('form')} />;
   return (
     <Form
       draft={draft}
@@ -278,6 +312,7 @@ export function Edit({ draft: first, onClose, onSaved, guard }: {
       onUseDate={(date) => (change({ date }), setNote(null))}
       onTicket={(f) => void addTicket(f, false)}
       onChangeMovie={() => (setQuery(''), setStep('pick'))}
+      onChangePoster={() => setStep('poster')}
       onBack={draft.id ? undefined : () => setStep('pick')}
       onClose={onClose}
       onSave={() => void save()}
@@ -435,6 +470,66 @@ function Pick(p: {
   );
 }
 
+/* ---------- Another poster ---------- */
+
+type Posters = { state: 'busy' | 'ok'; list: string[] } | { state: 'error'; list: string[]; text: string };
+
+function PosterPick({ draft, onPick, onOwn, onBack }: {
+  draft: Draft;
+  onPick: (path: string) => void;
+  onOwn: (f: File) => void;
+  onBack: () => void;
+}) {
+  const movie = draft.movie!;
+  const id = movie.tmdbId;
+  const key = data.use((s) => s.settings.tmdbKey);
+  const saved = data.use((s) => s.entries).find((e) => e.id === draft.id);
+  const own = draft.photos.cover === undefined ? !!saved?.cover : draft.photos.cover !== null;
+  const [found, setFound] = useState<Posters>({ state: id && key ? 'busy' : 'ok', list: [] });
+
+  useEffect(() => {
+    if (!id || !key) return;
+    const stop = new AbortController();
+    moviePosters(id, key, stop.signal)
+      .then((list) => setFound({ state: 'ok', list }))
+      .catch((e) => {
+        if (stop.signal.aborted) return;
+        setFound({ state: 'error', list: [], text: tmdbMessage[e instanceof TmdbError ? e.problem : 'other'] });
+      });
+    return () => stop.abort();
+  }, [id, key]);
+
+  return (
+    <>
+      <SheetHead title="포스터 바꾸기" left={<IconButton label="뒤로" className="round" onClick={onBack}><ChevronLeft /></IconButton>} />
+      <div className="scroll">
+        <p className="poster-help">
+          찾는 포스터가 없으면{' '}
+          <a href={`https://search.naver.com/search.naver?where=image&query=${encodeURIComponent(`${movie.title} 포스터`)}`} target="_blank" rel="noreferrer">
+            네이버에서 찾아
+          </a>{' '}
+          사진으로 저장한 뒤 앨범에서 골라 주세요.
+        </p>
+        {found.state === 'error' && <p className="reading-note">{found.text}</p>}
+        <div className="poster-grid" aria-busy={found.state === 'busy'}>
+          <PhotoButton className="own-poster" onPick={onOwn}>
+            <span className="poster">
+              <ImageIcon aria-hidden="true" />
+              앨범에서
+            </span>
+          </PhotoButton>
+          {found.list.map((path, i) => (
+            <button key={path} type="button" aria-label={`포스터 ${i + 1}`} aria-pressed={!own && path === movie.poster} onClick={() => onPick(path)}>
+              <Poster movie={{ ...movie, poster: path }} lazy />
+            </button>
+          ))}
+          {found.state === 'busy' && <LoaderCircle className="spin" aria-label="포스터를 찾고 있어요" />}
+        </div>
+      </div>
+    </>
+  );
+}
+
 /* ---------- 2. Rating, review, where and when ---------- */
 
 function Form(p: {
@@ -448,6 +543,7 @@ function Form(p: {
   onUseDate: (d: string) => void;
   onTicket: (f: File) => void;
   onChangeMovie: () => void;
+  onChangePoster: () => void;
   onBack: (() => void) | undefined;
   onClose: () => void;
   onSave: () => void;
@@ -462,17 +558,8 @@ function Form(p: {
   const oldTicket = usePhoto(draft.photos.ticket === undefined ? saved : undefined, 'ticket');
   const ticket = newTicket ?? oldTicket;
   const online = STREAMING.includes(draft.place.trim());
-  // Asked only for films whose length nobody supplied: the yearly minutes depend on it.
-  const [askRuntime] = useState(!movie.runtime && movie.tmdbId === null);
-
-  const setCover = async (f: File) => {
-    try {
-      const small = await shrink(f, 900, 350_000);
-      change({ photos: { ...draft.photos, cover: small } });
-    } catch (e) {
-      notify(e instanceof PhotoError ? e.message : '이미지를 불러오지 못했어요.');
-    }
-  };
+  // Asked only for films typed in by hand: the yearly minutes depend on it.
+  const askRuntime = movie.tmdbId === null;
 
   return (
     <form
@@ -501,7 +588,7 @@ function Form(p: {
             <p>{movieLine({ movie })}</p>
             <div className="form-film-actions">
               <Button onClick={p.onChangeMovie}>영화 바꾸기</Button>
-              <PhotoButton onPick={(f) => void setCover(f)}>포스터 바꾸기</PhotoButton>
+              <Button onClick={p.onChangePoster}>포스터 바꾸기</Button>
             </div>
           </div>
         </div>

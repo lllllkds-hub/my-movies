@@ -5,7 +5,7 @@ import { data, signIn } from './data/store';
 import { addMonths, monthNo, monthOf, today as todayNow, yearOf } from './lib/dates';
 import { hours, inMonth, summarize, years } from './lib/stats';
 import { Calendar, turnMonth } from './ui/Calendar';
-import { Edit } from './ui/Edit';
+import { Edit, type Guard } from './ui/Edit';
 import { CalendarIcon, ChartIcon, WrapIcon } from './ui/icons';
 import { Button, cx, IconButton, useWide, YearTitle } from './ui/parts';
 import { Find, MonthList, Selection, TicketView } from './ui/Records';
@@ -163,19 +163,19 @@ const SHEETS: Record<string, { label: string; size: 'fit' | 'tall' }> = {
 
 function SheetFor({ item }: { item: OpenSheet }) {
   const { spec, open, key } = item;
-  const guard = useRef<(() => Promise<boolean>) | null>(null);
+  const guard = useRef<Guard | null>(null);
   const done = () => closeSheet(key);
   const gone = () => dropSheet(key);
   if (spec.kind === 'story') return <Story year={spec.year} open={open} onClose={done} onGone={gone} />;
   if (spec.kind === 'ticket') return <TicketView entry={spec.entry} open={open} onClose={done} onGone={gone} />;
   const { label, size } = SHEETS[spec.kind]!;
   /** Closing by hand may first ask about unsaved text; saving closes straight away. */
-  const leave = async () => {
-    if (!guard.current || (await guard.current())) done();
+  const leave = async (byButton = false) => {
+    if (!guard.current || (await guard.current(byButton))) done();
   };
   return (
     <Sheet open={open} onClose={() => void leave()} onGone={gone} label={label} size={size} className={`s-${spec.kind}`}>
-      {spec.kind === 'edit' && <Edit draft={spec.draft} onClose={() => void leave()} onSaved={done} guard={guard} />}
+      {spec.kind === 'edit' && <Edit draft={spec.draft} onClose={() => void leave(true)} onSaved={done} guard={guard} />}
       {spec.kind === 'months' && <MonthPicker onClose={done} />}
       {spec.kind === 'find' && <Find onClose={done} />}
       {spec.kind === 'settings' && <Settings onClose={done} />}

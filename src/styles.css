@@ -1326,7 +1326,36 @@ li + li > .entry-row::before,
 .poster-grid .poster {
   border-radius: 12px;
 }
-.poster-grid button > span:last-child {
+.poster-grid button[aria-pressed='true'] .poster {
+  outline: 3px solid var(--red);
+  outline-offset: 2px;
+}
+.own-poster .poster {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 7px;
+  color: var(--ink-2);
+  box-shadow: none;
+}
+.own-poster svg {
+  width: 26px;
+  height: 26px;
+}
+.poster-grid > .spin {
+  place-self: center;
+}
+.poster-help {
+  padding: 0 4px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+.poster-help a {
+  color: var(--red);
+  font-weight: 600;
+}
+.poster-grid button > span:last-child:not(.poster) {
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;

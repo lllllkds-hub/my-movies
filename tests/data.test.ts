@@ -1,9 +1,9 @@
 import 'fake-indexeddb/auto';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DeviceRepo } from '../src/data/device';
 import { mergeInto, type Snapshot } from '../src/data/repo';
 import { makeBackup, readBackup } from '../src/lib/backup';
-import { posterUrl, respell } from '../src/lib/tmdb';
+import { moviePosters, posterUrl, respell } from '../src/lib/tmdb';
 import type { Entry } from '../src/lib/types';
 
 const entry = (id: string, o: Partial<Entry> = {}): Entry => ({
@@ -116,5 +116,13 @@ describe('영화 검색', () => {
     expect(posterUrl('/abc_1-2.jpg')).toBe('https://image.tmdb.org/t/p/w342/abc_1-2.jpg');
     expect(posterUrl('/src/posters/a.webp')).toBe('/src/posters/a.webp');
     expect(posterUrl(undefined)).toBeNull();
+  });
+  it('asks for the posters in every language and puts the Korean ones first', async () => {
+    const asked: string[] = [];
+    const list = [['/en.jpg', 'en'], ['/ko1.jpg', 'ko'], ['/plain.jpg', null], ['/zh.jpg', 'zh'], ['/ko2.jpg', 'ko']].map(([file_path, iso_639_1]) => ({ file_path, iso_639_1 }));
+    vi.stubGlobal('fetch', async (url: URL) => (asked.push(String(url)), new Response(JSON.stringify({ posters: list }))));
+    expect(await moviePosters(843, 'k')).toEqual(['/ko1.jpg', '/ko2.jpg', '/plain.jpg', '/en.jpg', '/zh.jpg']);
+    expect(asked).toEqual(['https://api.themoviedb.org/3/movie/843/images?api_key=k']);
+    vi.unstubAllGlobals();
   });
 });
