@@ -91,8 +91,12 @@ async function moveUp(device: DeviceRepo, to: Repo, existing: Entry[], allSent: 
   if (moved) notify(`이 기기에 있던 기록 ${moved}편을 계정으로 옮겼어요.`);
 }
 
+/** True while Google's login window is open. */
+export let signingIn = false;
+
 export async function signIn() {
   const cloud = await import('./cloud');
+  signingIn = true;
   try {
     await cloud.signIn();
   } catch (e) {
@@ -104,6 +108,8 @@ export async function signIn() {
     else if (/operation-not-allowed|configuration-not-found/.test(code)) notify('Firebase에서 Google 로그인을 먼저 켜 주세요.');
     else if (code === 'auth/network-request-failed') notify('인터넷 연결을 확인해 주세요.');
     else notify('로그인하지 못했어요. 잠시 뒤에 다시 시도해 주세요.');
+  } finally {
+    signingIn = false;
   }
 }
 
