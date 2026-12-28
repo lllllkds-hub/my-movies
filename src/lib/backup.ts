@@ -66,6 +66,7 @@ function cleanEntry(v: unknown): Entry | null {
     seat: text(e.seat, 200),
     ticket: e.ticket === true,
     cover: e.cover === true,
+    ...(e.pick === true && { pick: true as const }),
     createdAt: num(e.createdAt) ?? now,
     updatedAt: num(e.updatedAt) ?? now,
   };

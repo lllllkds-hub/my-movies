@@ -4,6 +4,7 @@ import { data, saveEntry, usePhoto } from '../data/store';
 import { longDate, shortDate } from '../lib/dates';
 import { ask, notify } from '../lib/notice';
 import { PhotoError, shrink } from '../lib/photos';
+import { CINEMAS, STREAMING } from '../lib/places';
 import { movieDetails, moviePosters, nowPlaying, searchMovies, TmdbError, tmdbMessage, type Hit } from '../lib/tmdb';
 import type { Entry, Movie, PhotoEdits } from '../lib/types';
 import type { TicketInfo } from '../receipt/parse';
@@ -11,9 +12,6 @@ import { Button, cx, DayPicker, IconButton, Poster, RatingInput } from './parts'
 import { movieLine } from './Records';
 import { SheetHead } from './Sheet';
 import { keepDraft, openSheet, ui, type Draft } from './state';
-
-const CINEMAS = ['CGV', '롯데시네마', '메가박스'];
-const STREAMING = ['넷플릭스', '티빙', '웨이브', '쿠팡플레이', '디즈니+', '왓챠'];
 
 /** Places used before come first, the most frequent at the front. */
 function usePlaces() {
@@ -265,6 +263,7 @@ export function Edit({ draft: first, onClose, onSaved, guard }: {
       seat: STREAMING.includes(draft.place.trim()) ? '' : draft.seat.trim(),
       ticket: has('ticket'),
       cover: has('cover'),
+      ...(before?.pick && { pick: true }),
       createdAt: before?.createdAt ?? now,
       updatedAt: now,
     };

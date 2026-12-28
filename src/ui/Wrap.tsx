@@ -1,5 +1,5 @@
-import { ChevronRight, Download, Share, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { ChevronRight, Download, Play, Share, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { APP_NAME, PREVIEW } from '../config';
 import { data } from '../data/store';
 import { monthNo, monthOf } from '../lib/dates';
@@ -19,8 +19,8 @@ export function Wrap() {
     for (const e of list) m.set(monthOf(e.date), [...(m.get(monthOf(e.date)) ?? []), e]);
     return [...m].reverse();
   }, [list]);
-  const best = useMemo(() => summarize(list).best.slice(0, 5), [list]);
-  const front = best.length >= 3 ? best : list.slice(-5);
+  // The latest films, each once, as often as it takes to fill the wall.
+  const films = [...new Map(list.map((e) => [e.movie.tmdbId ?? e.movie.title, e])).values()].slice(-24);
 
   return (
     <main className="view" id="wrap">
@@ -29,17 +29,20 @@ export function Wrap() {
       ) : (
         <>
           <button type="button" className="year-card" onClick={() => openSheet({ kind: 'story', year })}>
-            <span className="year-card-text">
-              <strong>연말 리캡</strong>
+            <span className="year-card-wall" aria-hidden="true">
               <span>
-                {list.length}편으로 돌아보는 {year}년
+                {Array.from({ length: 24 }, (_, i) => films[i % films.length]!).map((e, i) => (
+                  <Poster key={i} movie={e.movie} entry={e} />
+                ))}
               </span>
-              <span className="btn fill">보기</span>
             </span>
-            <span className="fan" aria-hidden="true">
-              {front.slice(0, 5).map((e) => (
-                <Poster key={e.id} movie={e.movie} entry={e} />
-              ))}
+            <span className="year-card-text">
+              연말 리캡
+              <strong>{year}</strong>
+              <span className="btn fill">
+                <Play aria-hidden="true" />
+                재생
+              </span>
             </span>
           </button>
 
@@ -49,7 +52,7 @@ export function Wrap() {
               {months.map(([ym, films]) => {
                 const s = summarize(films);
                 return (
-                  <button key={ym} type="button" className="month-row" onClick={() => openSheet({ kind: 'image', ym, year })}>
+                  <button key={ym} type="button" className="month-row" onClick={() => openSheet({ kind: 'image', ym })}>
                     <span className="month-row-text">
                       <strong>{monthNo(ym)}월</strong>
                       <span>{[`${s.count}편`, s.minutes > 0 && hours(s.minutes)].filter(Boolean).join(' · ')}</span>
@@ -71,30 +74,42 @@ export function Wrap() {
   );
 }
 
-/** Draws a month or year picture and offers to share or save it. */
-export function usePicture(ym: string | null, year: number) {
+export type YearPicture = 'ticket' | 'wall' | 'credits';
+type PictureSpec = { kind: 'month'; ym: string } | { kind: YearPicture; year: number };
+type Picture = { url: string; file: File };
+
+const PICTURE_NAME = { ticket: '티켓', wall: '포스터', credits: '크레딧' };
+
+/** Draws a picture to share or save. One that was drawn before is kept while the records stay the same. */
+export function usePicture(spec: PictureSpec): Picture | 'failed' | null {
   const entries = data.use((s) => s.entries);
-  const [pic, setPic] = useState<{ url: string; file: File } | 'failed' | null>(null);
+  const name = spec.kind === 'month' ? spec.ym : `${spec.year}_${PICTURE_NAME[spec.kind]}`;
+  const [made, setMade] = useState<{ of: Entry[]; pics: Record<string, Picture | 'failed'> }>({ of: entries, pics: {} });
+  const pic = made.of === entries ? (made.pics[name] ?? null) : null;
   useEffect(() => {
+    if (pic) return;
     let live = true;
-    let url = '';
     void (async () => {
+      let got: Picture | 'failed' = 'failed';
       try {
-        const { drawMonth, drawYear, toPng } = await import('../images/draw');
-        const blob = await toPng(await (ym ? drawMonth(entries, ym) : drawYear(entries, year)));
-        if (!live) return;
-        url = URL.createObjectURL(blob);
-        setPic({ url, file: new File([blob], `${APP_NAME}_${ym ?? year}.png`, { type: 'image/png' }) });
+        const draw = await import('../images/draw');
+        const canvas = await (spec.kind === 'month' ? draw.drawMonth(entries, spec.ym) : draw.drawYear[spec.kind](entries, spec.year));
+        const blob = await draw.toPng(canvas);
+        got = { url: URL.createObjectURL(blob), file: new File([blob], `${APP_NAME}_${name}.png`, { type: 'image/png' }) };
       } catch (e) {
         console.error(e);
-        if (live) setPic('failed');
       }
+      if (live) setMade((m) => ({ of: entries, pics: { ...(m.of === entries && m.pics), [name]: got } }));
+      else if (got !== 'failed') URL.revokeObjectURL(got.url);
     })();
     return () => {
       live = false;
-      if (url) URL.revokeObjectURL(url);
     };
-  }, [entries, ym, year]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entries, name, pic]);
+  const all = useRef(made);
+  all.current = made;
+  useEffect(() => () => Object.values(all.current.pics).forEach((p) => p !== 'failed' && URL.revokeObjectURL(p.url)), []);
   return pic;
 }
 
@@ -133,9 +148,9 @@ export function PictureActions({ pic }: { pic: ReturnType<typeof usePicture> }) 
   );
 }
 
-export function PictureSheet({ ym, year, onClose }: { ym: string | null; year: number; onClose: () => void }) {
-  const pic = usePicture(ym, year);
-  const label = ym ? `${year}년 ${monthNo(ym)}월 결산` : `${year}년 결산`;
+export function PictureSheet({ ym, onClose }: { ym: string; onClose: () => void }) {
+  const pic = usePicture({ kind: 'month', ym });
+  const label = `${ym.slice(0, 4)}년 ${monthNo(ym)}월 결산`;
   return (
     <>
       <SheetHead title={label} right={<IconButton label="닫기" className="round" onClick={onClose}><X /></IconButton>} />

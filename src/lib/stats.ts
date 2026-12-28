@@ -20,7 +20,8 @@ export interface Summary {
 
 const byDate = (a: Entry, b: Entry) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt;
 
-const rank = (names: string[]): Ranked[] => {
+/** Counts equal names, the most frequent first. */
+export const rank = (names: string[]): Ranked[] => {
   const m = new Map<string, number>();
   for (const n of names) if (n) m.set(n, (m.get(n) ?? 0) + 1);
   return [...m].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'ko'));

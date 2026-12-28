@@ -25,6 +25,8 @@ export interface Entry {
   ticket: boolean;
   /** An own poster image is stored under photoId(id, 'cover'). */
   cover: boolean;
+  /** Chosen as the film of its year. */
+  pick?: true;
   createdAt: number;
   updatedAt: number;
 }

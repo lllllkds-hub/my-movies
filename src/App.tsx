@@ -27,7 +27,16 @@ const TabBar = () => {
   return (
     <nav className="tabs" aria-label="메뉴">
       {TABS.map(({ id, label, Icon }) => (
-        <button key={id} type="button" aria-current={tab === id ? 'page' : undefined} onClick={() => ui.set({ tab: id, ...(tab === id && id === 'calendar' && { month: monthOf(ui.get().today) }) })}>
+        <button
+          key={id}
+          type="button"
+          aria-current={tab === id ? 'page' : undefined}
+          onClick={() => {
+            // The film beside the wide calendar stays there; on another tab it would open as a sheet.
+            if (tab !== id) ui.set({ tab: id, sel: null });
+            else if (id === 'calendar') ui.set({ month: monthOf(ui.get().today) });
+          }}
+        >
           <Icon />
           <span>{label}</span>
         </button>
@@ -179,7 +188,7 @@ function SheetFor({ item }: { item: OpenSheet }) {
       {spec.kind === 'months' && <MonthPicker onClose={done} />}
       {spec.kind === 'find' && <Find onClose={done} />}
       {spec.kind === 'settings' && <Settings onClose={done} />}
-      {spec.kind === 'image' && <PictureSheet ym={spec.ym} year={spec.year} onClose={done} />}
+      {spec.kind === 'image' && <PictureSheet ym={spec.ym} onClose={done} />}
     </Sheet>
   );
 }

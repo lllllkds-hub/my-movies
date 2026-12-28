@@ -1,11 +1,11 @@
 import { APP_NAME } from '../config';
-import { photoUrl } from '../data/store';
-import { monthNo, WEEKDAYS } from '../lib/dates';
+import { monthNo, shortDate, WEEKDAYS } from '../lib/dates';
 import { fitGrid } from '../lib/grid';
-import { counts, hours, inMonth, inYear, peaks, score, summarize } from '../lib/stats';
-import { posterUrl } from '../lib/tmdb';
-import { photoId, type Entry } from '../lib/types';
+import { recap } from '../lib/recap';
+import { hours, inMonth, inYear, score, summarize } from '../lib/stats';
+import type { Entry } from '../lib/types';
 import { titleHue } from '../ui/parts';
+import { posterImage } from './load';
 
 const W = 1080;
 const H = 1350;
@@ -23,24 +23,8 @@ type Pic = { entry: Entry; img: HTMLImageElement | null };
 
 const font = (size: number, weight = 400) => `${weight} ${size}px "Pretendard Variable", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif`;
 
-const loadImage = (src: string | null) =>
-  new Promise<HTMLImageElement | null>((ok) => {
-    if (!src) return ok(null);
-    const i = new Image();
-    // Without this the canvas may not be saved after a poster from another site is drawn on it.
-    if (src.startsWith('https:')) i.crossOrigin = 'anonymous';
-    i.onload = () => ok(i);
-    i.onerror = () => ok(null);
-    i.src = src;
-  });
-
 const loadPics = (entries: Entry[], big = false): Promise<Pic[]> =>
-  Promise.all(
-    entries.map(async (entry) => {
-      const own = entry.cover ? await photoUrl(photoId(entry.id, 'cover'), entry.updatedAt).catch(() => null) : null;
-      return { entry, img: await loadImage(own ?? posterUrl(entry.movie.poster, big ? 'w500' : 'w342')) };
-    }),
-  );
+  Promise.all(entries.map(async (entry) => ({ entry, img: await posterImage(entry, big ? 'w500' : 'w342') })));
 
 function say(ctx: Ctx, text: string, x: number, y: number, size: number, weight = 400, colour = INK, align: CanvasTextAlign = 'left') {
   ctx.font = font(size, weight);
@@ -121,6 +105,15 @@ function wall(ctx: Ctx, pics: Pic[], x: number, y: number, w: number, h: number)
   });
 }
 
+function star(ctx: Ctx, x: number, y: number, size: number, colour: string) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(size / 24, size / 24);
+  ctx.fillStyle = colour;
+  ctx.fill(new Path2D(STAR_PATH));
+  ctx.restore();
+}
+
 function stars(ctx: Ctx, value: number, x: number, y: number, size: number) {
   const path = new Path2D(STAR_PATH);
   for (let i = 0; i < 5; i++) {
@@ -138,14 +131,14 @@ function stars(ctx: Ctx, value: number, x: number, y: number, size: number) {
   }
 }
 
-async function sheet() {
+async function sheet(height = H, ground = '#fff') {
   await Promise.all([400, 600, 700, 800].map((w) => document.fonts.load(font(40, w), `${APP_NAME} 2026`)));
   const c = document.createElement('canvas');
   c.width = W;
-  c.height = H;
+  c.height = height;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#fff';
-  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = ground;
+  ctx.fillRect(0, 0, W, height);
   ctx.textBaseline = 'alphabetic';
   return { c, ctx };
 }
@@ -190,40 +183,169 @@ export async function drawMonth(all: Entry[], ym: string): Promise<HTMLCanvasEle
   return c;
 }
 
-/** The year-end picture: every poster of the year over the numbers. */
-export async function drawYear(all: Entry[], year: number): Promise<HTMLCanvasElement> {
-  const entries = inYear(all, year);
-  const sum = summarize(entries);
-  const { months, weekdays } = counts(entries);
-  const [{ c, ctx }, pics] = await Promise.all([sheet(), loadPics(entries.slice(-120))]);
+const TALL = 1920;
 
-  say(ctx, '올해 본 영화', PAD, 142, 40, 600, SOFT);
-  say(ctx, `${year}`, PAD - 6, 262, 124, 800);
-  say(ctx, APP_NAME, W - PAD, 142, 34, 600, SOFT, 'right');
+/** One text size for a line that has to fit: the largest up to `size`. */
+function fit(ctx: Ctx, text: string, max: number, size: number, weight: number) {
+  const w = width(ctx, text, size, weight);
+  return w > max ? Math.floor((size * max) / w) : size;
+}
 
-  const top = peaks(months);
-  const day = peaks(weekdays);
-  const best = sum.best[0];
-  const rows: [string, string][] = [
-    ['본 영화', `${sum.count}편`],
-    ...(sum.minutes ? ([['함께한 시간', hours(sum.minutes)]] as [string, string][]) : []),
-    ['가장 많이 본 달', `${top.map((m) => `${m + 1}월`).slice(0, 3).join('·')} ${months[top[0]!]}편`],
-    ...(day.length < 4 ? ([['가장 많이 본 요일', `${day.map((d) => WEEKDAYS[d]).join('·')}요일`]] as [string, string][]) : []),
-    ...(sum.rated ? ([['평균 별점', score(sum.average)]] as [string, string][]) : []),
-    ...(best ? ([['올해의 영화', best.movie.title]] as [string, string][]) : []),
-  ];
-  const step = 74;
-  const from = H - 54 - rows.length * step;
-  wall(ctx, pics, PAD, 316, W - PAD * 2, from - 316 - 34);
-  rows.forEach(([label, value], i) => {
-    const y = from + i * step;
-    ctx.fillStyle = LINE;
-    ctx.fillRect(PAD, y, W - PAD * 2, 2);
-    say(ctx, label, PAD, y + 49, 33, 400, SOFT);
-    say(ctx, wrap(ctx, value, 600, 1, 36, 700)[0] ?? '', W - PAD, y + 49, 35, 700, INK, 'right');
+/** The year as a cinema ticket, for a phone screen or a story: the film of the year, the numbers and a bar code of films. */
+async function drawTicket(all: Entry[], year: number) {
+  const r = recap(all, year, `${year}-12-31`);
+  const { sum } = r;
+  const front = r.best ?? r.top[0] ?? r.list.at(-1)!;
+  const [{ c, ctx }, [pic]] = await Promise.all([sheet(TALL, RED), loadPics([front], true)]);
+  const x = 80;
+  const y = 130;
+  const w = W - x * 2;
+  const h = 1660;
+  const cut = 1348;
+  const pad = 60;
+  const left = x + pad;
+  const right = x + w - pad;
+
+  ctx.save();
+  ctx.shadowColor = 'rgba(90,0,10,.35)';
+  ctx.shadowBlur = 70;
+  ctx.shadowOffsetY = 26;
+  ctx.fillStyle = '#fff';
+  // Once round the ticket, with a bite out of each side where it tears.
+  const round = 52;
+  ctx.beginPath();
+  ctx.moveTo(x + round, y);
+  ctx.arcTo(x + w, y, x + w, y + h, round);
+  ctx.arc(x + w, cut, 38, -Math.PI / 2, Math.PI / 2, true);
+  ctx.arcTo(x + w, y + h, x, y + h, round);
+  ctx.arcTo(x, y + h, x, y, round);
+  ctx.arc(x, cut, 38, Math.PI / 2, -Math.PI / 2, true);
+  ctx.arcTo(x, y, x + w, y, round);
+  ctx.fill();
+  ctx.restore();
+  ctx.strokeStyle = '#d1d1d6';
+  ctx.lineWidth = 5;
+  ctx.lineCap = 'round';
+  ctx.setLineDash([1, 19]);
+  ctx.beginPath();
+  ctx.moveTo(x + 66, cut);
+  ctx.lineTo(x + w - 62, cut);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  say(ctx, `${APP_NAME} 연말 리캡`, left, y + 100, 34, 600, RED);
+  say(ctx, `${year}`, left - 6, y + 250, 164, 800);
+  star(ctx, right - 104, y + 128, 108, RED);
+
+  // The numbers, in a grid of two columns.
+  const cells = (
+    [
+      ['본 영화', `${sum.count}편`],
+      ['함께한 시간', sum.minutes && hours(sum.minutes)],
+      ['가장 많이 본 달', `${r.topMonths.slice(0, 2).map((m) => `${m + 1}월`).join('·')} ${r.months[r.topMonths[0]!]!.length}편`],
+      ['가장 많이 본 요일', r.topDays.length < 3 && `${r.topDays.map((d) => WEEKDAYS[d]).join('·')}요일`],
+      ['가장 많이 본 장르', sum.genres[0]?.name],
+      ['가장 많이 본 곳', sum.places[0]?.name],
+      ['평균 별점', sum.rated && score(sum.average)],
+      ['자주 앉은 줄', r.seats && r.seats.films > 2 && r.seats.top.length < 3 && r.seats.top.join(', ')],
+    ] as const
+  ).flatMap(([label, value]) => (value ? [[label, value] as const] : [])).slice(0, 6);
+  // The film of the year takes the room that the numbers leave.
+  const top = y + 316;
+  const pw = cells.length > 4 ? 300 : 385;
+  poster(ctx, pic!, left, top, pw);
+  const tx = left + pw + 44;
+  const room = right - tx;
+  const lines = wrap(ctx, front.movie.title, room, 3, 52, 700);
+  let ty = top + 42;
+  if (r.best || front.rating) {
+    say(ctx, r.best ? '올해의 영화' : '별점이 가장 높은 영화', tx, ty, 32, 600, RED);
+    ty += 24;
+  }
+  lines.forEach((l) => say(ctx, l, tx, (ty += 62), 52, 700));
+  if (front.rating) {
+    stars(ctx, front.rating, tx, ty + 30, 42);
+    ty += 74;
+  }
+  if (front.review) wrap(ctx, front.review, room, Math.max(1, Math.floor((top + pw * 1.5 - ty) / 48)), 34).forEach((l) => say(ctx, l, tx, (ty += 48), 34, 400, SOFT));
+
+  const col = (right - left) / 2;
+  cells.forEach(([label, value], i) => {
+    const cx = left + (i % 2) * col;
+    const cy = top + pw * 1.5 + 80 + Math.floor(i / 2) * 130;
+    say(ctx, label, cx, cy, 32, 500, SOFT);
+    const size = Math.max(34, fit(ctx, value, col - 30, 50, 700));
+    say(ctx, wrap(ctx, value, col - 30, 1, size, 700)[0]!, cx, cy + 59, size, 700);
   });
+
+  // Every film is one line of the bar code, as thick as it was long.
+  const from = cut + 74;
+  const bars = r.list.map((e) => e.movie.runtime ?? 110);
+  const long = bars.reduce((a, b) => a + b, 0);
+  // 52% ink. A few films make a short code instead of thick beams.
+  const unit = Math.min(((right - left) * 0.52) / long, 0.24);
+  const gap = (long * unit * 0.48) / 0.52 / Math.max(1, bars.length - 1);
+  let bx = left;
+  ctx.fillStyle = INK;
+  for (const b of bars) {
+    ctx.fillRect(bx, from, b * unit, 200);
+    bx += b * unit + gap;
+  }
+  say(ctx, r.audience, left, from + 280, fit(ctx, r.audience, 520, 40, 700), 700);
+  say(ctx, `한 줄이 영화 한 편이에요`, right, from + 278, 30, 400, SOFT, 'right');
   return c;
 }
+
+/** Every poster of the year. */
+async function drawWall(all: Entry[], year: number) {
+  const entries = inYear(all, year);
+  const sum = summarize(entries);
+  const [{ c, ctx }, pics] = await Promise.all([sheet(), loadPics(entries)]);
+  say(ctx, `${year}`, PAD - 6, 196, 150, 800);
+  say(ctx, APP_NAME, W - PAD, 120, 34, 600, SOFT, 'right');
+  say(ctx, [`영화 ${sum.count}편`, sum.minutes && hours(sum.minutes)].filter(Boolean).join(', '), W - PAD, 190, 42, 700, INK, 'right');
+  wall(ctx, pics, PAD, 256, W - PAD * 2, H - 256 - PAD);
+  return c;
+}
+
+/** The end credits: every film with its day, in the order it was seen. */
+async function drawCredits(all: Entry[], year: number) {
+  const entries = inYear(all, year);
+  const sum = summarize(entries);
+  // More films, more columns, and at last a longer picture, so that the names stay readable.
+  const cols = entries.length > 70 ? 3 : entries.length > 30 ? 2 : 1;
+  const perCol = Math.ceil(entries.length / cols);
+  const top = 400;
+  const room = Math.max(1290, perCol * 36);
+  const height = TALL - 1290 + room;
+  const { c, ctx } = await sheet(height, INK);
+  const grey = '#98989f';
+  say(ctx, `${year}`, W / 2, 250, 170, 800, '#fff', 'center');
+  say(ctx, '등장 순서', W / 2, 330, 34, 500, grey, 'center');
+
+  const line = Math.min(58, room / perCol);
+  const size = Math.min(38, line * 0.72);
+  const side = 72;
+  const colW = (W - side * 2 + 16) / cols;
+  entries.forEach((e, i) => {
+    const cy = top + (room - perCol * line) / 2 + (i % perCol) * line + line * 0.7;
+    const day = shortDate(e.date);
+    if (cols === 1) {
+      say(ctx, day, W / 2 - 150, cy, size, 400, grey, 'right');
+      say(ctx, wrap(ctx, e.movie.title, 610, 1, size, 600)[0] ?? '', W / 2 - 116, cy, size, 600, '#fff');
+      return;
+    }
+    const cx = side + Math.floor(i / perCol) * colW;
+    const dayW = size * 2.95;
+    say(ctx, day.replace('월 ', '.').replace('일', ''), cx, cy, size, 400, grey);
+    say(ctx, wrap(ctx, e.movie.title, colW - dayW - 16, 1, size, 600)[0] ?? '', cx + dayW, cy, size, 600, '#fff');
+  });
+  say(ctx, [`${sum.count}편`, sum.minutes && `${sum.minutes.toLocaleString('ko')}분`].filter(Boolean).join(', '), W / 2, height - 140, 40, 700, '#fff', 'center');
+  say(ctx, APP_NAME, W / 2, height - 84, 30, 500, grey, 'center');
+  return c;
+}
+
+export const drawYear = { ticket: drawTicket, wall: drawWall, credits: drawCredits };
 
 export const toPng = (c: HTMLCanvasElement) =>
   new Promise<Blob>((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('image'))), 'image/png'));

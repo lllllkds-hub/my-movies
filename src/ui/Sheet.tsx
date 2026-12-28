@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEventHandler, type PointerEvent, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { notices } from '../lib/notice';
 import { cx } from './parts';
 
@@ -14,7 +14,6 @@ interface SheetProps {
   /** "fit" is as tall as its content, "tall" fills the screen, "full" covers it edge to edge. */
   size?: 'fit' | 'tall' | 'full';
   className?: string;
-  onKeyDown?: KeyboardEventHandler;
   children: ReactNode;
 }
 
@@ -22,7 +21,7 @@ interface SheetProps {
  * A panel that slides up from the bottom, or sits in the middle of a wide screen. Built on <dialog>,
  * which keeps focus inside and lets the Android back button close it.
  */
-export function Sheet({ open, onClose, onGone, label, size = 'fit', className, onKeyDown, children }: SheetProps) {
+export function Sheet({ open, onClose, onGone, label, size = 'fit', className, children }: SheetProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const kept = useRef<ReactNode>(null);
   const [shown, setShown] = useState(open);
@@ -86,7 +85,6 @@ export function Sheet({ open, onClose, onGone, label, size = 'fit', className, o
       tabIndex={-1}
       className={cx('sheet', size, className)}
       aria-label={label}
-      onKeyDown={onKeyDown}
       onCancel={(e) => {
         // When the browser is going to close it anyway, onClose below deals with it.
         if (e.target !== e.currentTarget || !e.cancelable) return;

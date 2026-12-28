@@ -25,7 +25,7 @@ export type SheetSpec =
   | { kind: 'months' }
   | { kind: 'find' }
   | { kind: 'settings' }
-  | { kind: 'image'; ym: string | null; year: number }
+  | { kind: 'image'; ym: string }
   | { kind: 'story'; year: number }
   | { kind: 'ticket'; entry: Entry };
 
