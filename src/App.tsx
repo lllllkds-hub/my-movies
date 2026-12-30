@@ -6,6 +6,7 @@ import { addMonths, monthNo, monthOf, today as todayNow, yearOf } from './lib/da
 import { inMonth, monthLine, years } from './lib/stats';
 import { Calendar, turnMonth } from './ui/Calendar';
 import { ActorFilms } from './ui/Cast';
+import { DirectorFilms, DirectorList } from './ui/Directors';
 import { Edit, type Guard } from './ui/Edit';
 import { CalendarIcon, ChartIcon, SuggestIcon, WrapIcon } from './ui/icons';
 import { Button, cx, IconButton, useWide, YearTitle } from './ui/parts';
@@ -173,6 +174,8 @@ const SHEETS: Record<string, { label: string; size: 'fit' | 'tall' }> = {
   settings: { label: '설정', size: 'tall' },
   image: { label: '결산 이미지', size: 'tall' },
   actor: { label: '배우 기록', size: 'tall' },
+  directors: { label: '감독별 별점', size: 'tall' },
+  director: { label: '감독 기록', size: 'tall' },
   film: { label: '영화 정보', size: 'tall' },
   marks: { label: '표시한 영화', size: 'tall' },
   watcha: { label: '왓챠피디아 별점 가져오기', size: 'tall' },
@@ -197,6 +200,8 @@ function SheetFor({ item }: { item: OpenSheet }) {
       {spec.kind === 'find' && <Find onClose={done} />}
       {spec.kind === 'settings' && <Settings onClose={done} />}
       {spec.kind === 'actor' && <ActorFilms actor={spec.actor} onClose={done} />}
+      {spec.kind === 'directors' && <DirectorList onClose={done} />}
+      {spec.kind === 'director' && <DirectorFilms director={spec.director} onClose={done} />}
       {spec.kind === 'image' && <PictureSheet ym={spec.ym} onClose={done} />}
       {spec.kind === 'film' && <FilmSheet film={spec.film} onClose={done} />}
       {spec.kind === 'marks' && <MarkList verdict={spec.verdict} onClose={done} />}

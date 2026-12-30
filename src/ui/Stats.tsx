@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
-import { regulars, type Met } from '../lib/cast';
+import { regulars } from '../lib/cast';
 import { WEEKDAYS } from '../lib/dates';
 import { counts, hours, inYear, peaks, score, summarize } from '../lib/stats';
-import { Faces, facesOf } from './Cast';
+import { Faces, facesOf, mostMet } from './Cast';
+import { DirectorCard } from './Directors';
 import { Button, cx, Empty } from './parts';
 import { ui, useSeen } from './state';
 
@@ -50,7 +51,7 @@ export function Stats() {
   const list = useMemo(() => inYear(entries, year), [entries, year]);
   const sum = useMemo(() => summarize(list), [list]);
   const { months, weekdays } = useMemo(() => counts(list), [list]);
-  const cast = useMemo(() => regulars(list), [list]);
+  const cast = useMemo(() => facesOf(regulars(list)), [list]);
   const [month, setMonth] = useState<number | null>(null);
   const [day, setDay] = useState<number | null>(null);
   const [table, setTable] = useState(false);
@@ -62,7 +63,10 @@ export function Stats() {
   return (
     <main className="view" id="stats">
       {!list.length ? (
-        <Empty title={`${year}년에 기록한 영화가 없어요`}>영화를 기록하면 월별, 요일별로 얼마나 봤는지 보여 드려요.</Empty>
+        <div className="cards">
+          <Empty title={`${year}년에 기록한 영화가 없어요`}>영화를 기록하면 월별, 요일별로 얼마나 봤는지 보여 드려요.</Empty>
+          <DirectorCard year={year} />
+        </div>
       ) : (
         <div className="cards">
           <section className="card totals">
@@ -126,10 +130,11 @@ export function Stats() {
           {cast.length > 0 && (
             <section className="card cast-card">
               <h2>자주 만난 배우</h2>
-              <p className="card-lead">{mostMet(cast)}</p>
-              <Faces people={facesOf(cast.slice(0, 12))} />
+              <p className="card-lead">{mostMet('배우', cast)}</p>
+              <Faces people={cast.slice(0, 12)} />
             </section>
           )}
+          <DirectorCard year={year} />
           <Button look="plain" className="table-toggle" aria-pressed={table} onClick={() => setTable(!table)}>
             {table ? '그래프로 보기' : '숫자 표로 보기'}
           </Button>
@@ -138,13 +143,6 @@ export function Stats() {
     </main>
   );
 }
-
-/** Names those met most often, unless they are many. */
-const mostMet = (cast: Met[]) => {
-  const n = cast[0]!.films.length;
-  const top = cast.filter((m) => m.films.length === n);
-  return top.length > 3 ? `배우 ${top.length}명을 ${n}편씩 만났어요` : `가장 자주 만난 배우는 ${top.map((m) => m.actor.name).join(', ')}, ${n}편이에요`;
-};
 
 const CountTable = ({ head, rows }: { head: string; rows: [string, number][] }) => (
   <table className="count-table">

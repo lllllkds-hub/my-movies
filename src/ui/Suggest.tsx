@@ -6,9 +6,9 @@ import type { Film, Suggestion } from '../lib/suggest';
 import { tmdbMessage } from '../lib/tmdb';
 import type { Mark, Movie, Verdict } from '../lib/types';
 import { Faces } from './Cast';
-import { Button, cx, Empty, Group, IconButton, LinkRow, Poster, RatingInput, Stars } from './parts';
+import { Button, cx, Empty, Group, LinkRow, Poster, RatingInput, Stars } from './parts';
 import { movieLine } from './Records';
-import { SheetHead } from './Sheet';
+import { Close, SheetHead } from './Sheet';
 import { openAddFilm, openSheet } from './state';
 
 const VERDICTS: { id: Verdict; label: string; Icon: typeof Check }[] = [
@@ -328,12 +328,6 @@ export function Suggest({ wide }: { wide: boolean }) {
     </main>
   );
 }
-
-const Close = ({ onClose }: { onClose: () => void }) => (
-  <IconButton label="닫기" className="round" onClick={onClose}>
-    <X />
-  </IconButton>
-);
 
 /** One film in full, with the same choices as on the card. */
 export function FilmSheet({ film, onClose }: { film: Film; onClose: () => void }) {

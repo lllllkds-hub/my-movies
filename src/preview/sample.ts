@@ -98,6 +98,8 @@ const MORE: [title: string, year: number, runtime: number, genres: string, vote:
   ['바람의 서랍', 2014, 116, '판타지 로맨스', 7.4, 470, '정다온', '서랍을 열 때마다 지난 계절의 바람이 불어 나온다.'],
 ];
 const more: Voted[] = MORE.map(([title, year, , genres, vote, votes], i) => ({ movie: { tmdbId: 9_100_000 + i, title, year, genres: genres.split(' ') }, vote, votes }));
+/** Who directed each film: ten people, a few films each. */
+export const made = new Map([...movies, ...more.map((f) => f.movie)].map(({ tmdbId: id }) => [id!, [{ id: id! % 10, name: MORE[id! % 10]![6] }] as Actor[]]));
 const votes = (m: Movie): Voted => ({ movie: m, vote: 6.4 + ((m.tmdbId! * 7) % 18) / 10, votes: 300 + ((m.tmdbId! * 131) % 2400) });
 const said = (i: number, verdict: Mark['verdict']): Mark => ({ ...more[i]!, verdict, rating: 0, updatedAt: Date.parse('2026-12-20T12:00:00Z') + i });
 

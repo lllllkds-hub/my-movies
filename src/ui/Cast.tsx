@@ -12,7 +12,7 @@ import { SheetHead } from './Sheet';
 import { openEntry, openSheet, ui } from './state';
 
 /** The portrait of an actor, or the first letter of the name. */
-export function Face({ actor, size = 'w185' }: { actor: Actor; size?: 'w185' | 'h632' }) {
+export function Face({ actor, size = 'w185', lazy }: { actor: Actor; size?: 'w185' | 'h632'; lazy?: boolean }) {
   const src = posterUrl(actor.photo, size);
   const [broken, setBroken] = useState<string | null>(null);
   if (!src || broken === src) {
@@ -22,21 +22,46 @@ export function Face({ actor, size = 'w185' }: { actor: Actor; size?: 'w185' | '
       </span>
     );
   }
-  return <img className="face" src={src} alt="" draggable={false} decoding="async" crossOrigin="anonymous" onError={() => setBroken(src)} />;
+  // "lazy" has to come before the address, or the image is loaded all the same.
+  return <img className="face" {...(lazy && { loading: 'lazy' as const })} src={src} alt="" draggable={false} decoding="async" crossOrigin="anonymous" onError={() => setBroken(src)} />;
+}
+
+interface Portrait {
+  actor: Actor;
+  films: number;
+  /** My mean stars, where they are to be shown. */
+  average?: number;
 }
 
 /** A row of portraits that scrolls sideways. A tap opens the films seen with that actor. */
-export const Faces = ({ people }: { people: { actor: Actor; films: number }[] }) => (
-  <div className="faces" role="group" aria-label="배우">
-    {people.map(({ actor, films }) => (
-      <button key={actor.id} type="button" onClick={() => openSheet({ kind: 'actor', actor })}>
+export const Faces = ({ people, who = '배우', onOpen = (actor) => openSheet({ kind: 'actor', actor }) }: {
+  people: Portrait[];
+  who?: string;
+  onOpen?: (person: Actor) => void;
+}) => (
+  <div className="faces" role="group" aria-label={who}>
+    {people.map(({ actor, films, average }) => (
+      <button key={actor.id} type="button" onClick={() => onOpen(actor)}>
         <Face actor={actor} />
         <span>{actor.name}</span>
         {films > 1 && <small>{films}편</small>}
+        {!!average && (
+          <small className="mean" role="img" aria-label={`평균 별점 ${score(average)}`}>
+            {score(average)}
+          </small>
+        )}
       </button>
     ))}
   </div>
 );
+
+/** Names those met most often, unless they are many. */
+export function mostMet(who: '배우' | '감독', people: Portrait[]) {
+  const n = people[0]!.films;
+  const top = people.filter((p) => p.films === n);
+  if (top.length > 3) return `${who} ${top.length}명을 ${n}편씩 만났어요`;
+  return `가장 자주 만난 ${who}${who === '감독' ? '은' : '는'} ${top.map((p) => p.actor.name).join(', ')}, ${top.length > 1 ? '각각 ' : ''}${n}편이에요`;
+}
 
 export const facesOf = (met: Met[]) => met.map(({ actor, films }) => ({ actor, films: films.length }));
 

@@ -1,4 +1,5 @@
 import { regulars, type Met } from './cast';
+import { directorNames, type ByFilm } from './directors';
 import { monthNo, weekdayOf, WEEKDAYS, yearOf } from './dates';
 import { seatsOf, venue, type Venue } from './places';
 import { counts, filmKey, inYear, peaks, rank, summarize, type Ranked, type Summary } from './stats';
@@ -147,7 +148,7 @@ export interface Recap {
   audience: string;
 }
 
-export function recap(all: Entry[], year: number, today: string): Recap {
+export function recap(all: Entry[], year: number, today: string, directors?: ByFilm): Recap {
   const list = inYear(all, year);
   const sum = summarize(list);
   const { months, weekdays } = counts(list);
@@ -161,7 +162,7 @@ export function recap(all: Entry[], year: number, today: string): Recap {
   const timed = list.filter((e) => e.movie.runtime);
   // A film seen twice is still one film by its director.
   const films = new Map(list.map((e) => [filmKey(e.movie), e.movie]));
-  const director = rank([...films.values()].flatMap((m) => m.director?.split(', ') ?? []))[0];
+  const director = rank([...films.values()].flatMap((m) => directorNames(m, directors)))[0];
   const seen = (v: Venue) => list.filter((e) => venue(e) === v).length;
   return {
     year,

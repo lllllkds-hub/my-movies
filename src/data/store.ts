@@ -145,13 +145,14 @@ export async function signOut() {
   );
   if (!ok) return;
   stop();
-  local.write(ADVICE, null);
+  local.close(ADVICE, DIRECTORS);
   await cloud.leave();
   location.reload();
 }
 
-/** Where `suggest.ts` keeps TMDB's answers, which tell what was watched here. */
+/** Where `suggest.ts` and `people.ts` keep TMDB's answers, which tell what was watched here. */
 export const ADVICE = 'advice';
+export const DIRECTORS = 'directors';
 
 /** A form opened before the cast was known, or a film recorded once more, takes it from the records. */
 function withCast(e: Entry): Entry {

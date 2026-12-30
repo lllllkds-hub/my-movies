@@ -1,6 +1,7 @@
 import { X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import '../story.css';
+import { directors } from '../data/people';
 import { posterImage, useTones } from '../images/load';
 import { recap, type Recap } from '../lib/recap';
 import { posterUrl } from '../lib/tmdb';
@@ -76,7 +77,8 @@ function useBarColour(colour: string, on: boolean) {
 export function Story({ year, open, onClose, onGone }: { year: number; open: boolean; onClose: () => void; onGone: () => void }) {
   const entries = useSeen();
   const today = ui.use((s) => s.today);
-  const r = useMemo(() => recap(entries, year, today), [entries, year, today]);
+  const by = directors.use((s) => s.of);
+  const r = useMemo(() => recap(entries, year, today, by), [entries, year, today, by]);
   const tone = useTones(r.list);
   const list = slides(r, tone, (e) => void choose(r, e));
   const [at, setAt] = useState(0);

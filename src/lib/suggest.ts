@@ -72,9 +72,15 @@ export const TUNE = {
 
 const sum = (v: number[]) => v.reduce((a, b) => a + b, 0);
 
+/** A film I have seen and my stars for it, 0 without any. */
+export interface Given {
+  movie: Movie;
+  stars: number;
+}
+
 /** The stars I gave each film I have seen: those of its newest record that has some, otherwise those of its mark. 0 without any. */
-export function starsGiven(entries: Entry[], marks: Marks): Map<number, { movie: Movie; stars: number }> {
-  const given = new Map<number, { movie: Movie; stars: number }>();
+export function starsGiven(entries: Entry[], marks: Marks): Map<number, Given> {
+  const given = new Map<number, Given>();
   for (const m of Object.values(marks)) if (m.verdict === 'seen') given.set(m.movie.tmdbId!, { movie: m.movie, stars: m.rating });
   for (const e of [...entries].sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt)) {
     const id = e.movie.tmdbId;

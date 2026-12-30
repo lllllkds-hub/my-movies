@@ -41,7 +41,7 @@ interface RawDetails extends RawMovie {
   runtime: number | null;
   genres: { name: string }[];
   overview?: string;
-  credits?: { cast?: RawActor[]; crew: (RawPerson & { job: string })[] };
+  credits?: { cast?: RawActor[]; crew: RawCrew[] };
 }
 interface RawPage {
   results: RawMovie[];
@@ -54,6 +54,9 @@ interface RawPerson {
 }
 interface RawActor extends RawPerson {
   profile_path: string | null;
+}
+interface RawCrew extends RawActor {
+  job: string;
 }
 
 interface RawPoster {
@@ -206,13 +209,25 @@ export async function movieCast(films: number[], key: string, names: Map<number,
   return new Map(films.flatMap((id, i) => (main[i] ? [[id, main[i].map((a) => toActor(a, names))] as const] : [])));
 }
 
+/** Who directed these films. Those of which TMDB knows nobody are left out. `names` as above. */
+export async function movieDirectors(films: number[], key: string, names: Map<number, string>, atOnce: number): Promise<Map<number, Actor[]>> {
+  const found = new Map<number, RawActor[]>();
+  await eachOf(films, atOnce, async (id) => {
+    const c = await patiently(() => get<{ crew: RawCrew[] }>(`/movie/${id}/credits`, {}, key)).catch(orNothing);
+    const people = leads(c?.crew?.filter((p) => p.job === 'Director') ?? [], Infinity);
+    if (people.length) found.set(id, people);
+  });
+  await learnNames([...found.values()].flat(), key, names, atOnce);
+  return new Map([...found].map(([id, people]) => [id, people.map((p) => toActor(p, names))]));
+}
+
 /** A film or person that TMDB took out must not hold up the others. */
 const orNothing = (e: unknown) => {
   if (e instanceof TmdbError && e.problem === 'other') return null;
   throw e;
 };
 
-/** The first names of a cast. Someone with two parts is listed twice. */
+/** The first names of a list. Someone with two parts is listed twice. */
 const leads = (cast: RawActor[], most: number) => [...new Map(cast.map((a) => [a.id, a])).values()].slice(0, most);
 
 const toActor = (a: RawActor, names: Map<number, string>): Actor => ({ id: a.id, name: names.get(a.id)!, ...(a.profile_path && { photo: a.profile_path }) });
@@ -222,7 +237,7 @@ async function learnNames(people: RawPerson[], key: string, names: Map<number, s
   for (const a of people) if (/[가-힣]/.test(a.name)) names.set(a.id, a.name);
   const foreign = [...new Map(people.filter((a) => !names.has(a.id)).map((a) => [a.id, a])).values()];
   await eachOf(foreign, atOnce, async (a) => {
-    const p = await get<{ also_known_as?: string[] }>(`/person/${a.id}`, {}, key).catch(orNothing);
+    const p = await patiently(() => get<{ also_known_as?: string[] }>(`/person/${a.id}`, {}, key)).catch(orNothing);
     names.set(a.id, koreanName(a.name, p?.also_known_as ?? []));
   });
 }

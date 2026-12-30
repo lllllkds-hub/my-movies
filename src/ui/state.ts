@@ -34,6 +34,8 @@ export type SheetSpec =
   | { kind: 'story'; year: number }
   | { kind: 'ticket'; entry: Entry }
   | { kind: 'actor'; actor: Actor }
+  | { kind: 'directors' }
+  | { kind: 'director'; director: Actor }
   /** A film that was suggested, or one marked before. */
   | { kind: 'film'; film: Film }
   | { kind: 'marks'; verdict: Verdict }

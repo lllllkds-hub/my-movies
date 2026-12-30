@@ -1,8 +1,10 @@
 import { ChevronLeft, ChevronRight, Pencil, Plus, Search, Star, Ticket, Trash2, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { directors } from '../data/people';
 import { data, removeEntry, usePhoto } from '../data/store';
 import { actors } from '../lib/cast';
 import { dayOf, longDate, monthNo, monthOf, WEEKDAYS, weekdayOf } from '../lib/dates';
+import { directorNames, type ByFilm } from '../lib/directors';
 import { ask, notify } from '../lib/notice';
 import { hours, inMonth, monthLine, onDay } from '../lib/stats';
 import type { Entry } from '../lib/types';
@@ -40,6 +42,7 @@ export const EntryRow = ({ entry, onClick, showMonth, note }: { entry: Entry; on
 export function EntryDetail({ entry, onClose, onBack }: { entry: Entry; onClose: () => void; onBack?: () => void }) {
   const ticket = usePhoto(entry, 'ticket');
   const { movie } = entry;
+  const director = directorNames(movie, directors.use((s) => s.of)).join(', ');
   const ahead = ui.use((s) => entry.date > s.today);
   const remove = async () => {
     const ok = await ask({
@@ -97,7 +100,7 @@ export function EntryDetail({ entry, onClose, onBack }: { entry: Entry; onClose:
         <Row label={ahead ? '볼 날' : '본 날'}>{longDate(entry.date)}</Row>
         {entry.place && <Row label={ahead ? '볼 곳' : '본 곳'}>{entry.place}</Row>}
         {entry.seat && <Row label="좌석">{entry.seat}</Row>}
-        {movie.director && <Row label="감독">{movie.director}</Row>}
+        {director && <Row label="감독">{director}</Row>}
       </Group>
       <Cast movie={movie} />
       {entry.ticket && (
@@ -199,29 +202,31 @@ export function MonthList() {
 const plain = (s: string) => s.toLowerCase().replace(/\s/g, '');
 
 /** "출연 박하늘", when that and nothing in the row itself is why a film was found. */
-function why({ movie, place, review }: Entry, want: string): string | null {
+function why({ movie, place, review }: Entry, want: string, by: ByFilm): string | null {
   const has = (t: string) => plain(t).includes(want);
   if ([movie.title, movie.original ?? '', place, review].some(has)) return '';
   const actor = movie.cast?.find((a) => has(a.name));
   if (actor) return `출연 ${actor.name}`;
-  return movie.director && has(movie.director) ? `감독 ${movie.director}` : null;
+  const director = directorNames(movie, by).join(', ');
+  return has(director) || has(movie.director ?? '') ? `감독 ${director}` : null;
 }
 
 /** Every record, newest first, narrowed by title, people, place or review. */
 export function Find({ onClose }: { onClose: () => void }) {
   const [q, setQ] = useState('');
   const entries = data.use((s) => s.entries);
+  const by = directors.use((s) => s.of);
   const groups = useMemo(() => {
     const want = plain(q);
     const m = new Map<string, { entry: Entry; note: string }[]>();
     for (const e of [...entries].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt)) {
-      const note = want ? why(e, want) : '';
+      const note = want ? why(e, want, by) : '';
       if (note === null) continue;
       const ym = monthOf(e.date);
       m.set(ym, [...(m.get(ym) ?? []), { entry: e, note }]);
     }
     return [...m];
-  }, [entries, q]);
+  }, [entries, q, by]);
   return (
     <>
       <SheetHead title="내 기록 찾기" right={<Button look="plain" onClick={onClose}>닫기</Button>} />

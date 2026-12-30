@@ -64,7 +64,7 @@ export const Stars = ({ value, size }: { value: number; size?: number }) => (
   <span
     className="stars"
     role="img"
-    aria-label={value ? `별점 5점 만점에 ${value}점` : '별점 없음'}
+    aria-label={value ? `별점 5점 만점에 ${+value.toFixed(1)}점` : '별점 없음'}
     style={{ '--v': value, ...(size && { '--s': `${size}px` }) } as React.CSSProperties}
   />
 );
@@ -120,6 +120,22 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 export const Button = ({ look = 'soft', className, ...p }: ButtonProps) => (
   <button type="button" className={cx('btn', look, className)} {...p} />
+);
+
+/** A few choices side by side, of which one holds. */
+export const Segments = <T extends string>({ label, value, options, onChange }: {
+  label: string;
+  value: T;
+  options: [value: T, name: string][];
+  onChange: (v: T) => void;
+}) => (
+  <div className="segmented" role="group" aria-label={label}>
+    {options.map(([v, name]) => (
+      <button key={v} type="button" aria-pressed={v === value} onClick={() => onChange(v)}>
+        {name}
+      </button>
+    ))}
+  </div>
 );
 
 export const IconButton = ({ label, className, ...p }: { label: string } & ButtonHTMLAttributes<HTMLButtonElement>) => (

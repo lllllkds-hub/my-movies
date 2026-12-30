@@ -432,6 +432,36 @@ input[type='search']::-webkit-search-cancel-button {
   font-size: 17px;
   font-weight: 500;
 }
+.segmented {
+  display: flex;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--fill);
+}
+.segmented button {
+  flex: 1;
+  height: 28px;
+  padding: 0 13px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-2);
+  white-space: nowrap;
+  transition: background 0.2s;
+}
+.segmented button[aria-pressed='true'] {
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.12);
+}
+.sheet-head + .segmented {
+  flex: none;
+  margin: 0 16px 12px;
+}
+.sheet-head + .segmented button {
+  height: 32px;
+  font-size: 14px;
+}
 .wide-btn {
   width: 100%;
   height: 50px;
@@ -1277,6 +1307,59 @@ li + li > .entry-row::before,
 .wide .cast-card {
   grid-column: 1 / -1;
 }
+/* With my mean stars: the numbers stay on one line, however long the names are. */
+.faces:has(.mean) {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 76px;
+  grid-template-rows: repeat(4, auto);
+  gap: 0 4px;
+  justify-content: start;
+}
+.faces:has(.mean) button {
+  grid-row: span 4;
+  grid-template-rows: subgrid;
+}
+.faces .mean {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--ink);
+}
+.mean::before {
+  content: '';
+  width: 11px;
+  height: 11px;
+  background: var(--star);
+  mask: var(--star-shape) center / contain no-repeat;
+}
+.cast-card .row {
+  width: calc(100% + 40px);
+  margin: 12px -20px -18px;
+  padding-inline: 20px;
+  border-radius: 0 0 24px 24px;
+}
+.cast-card .row::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 20px;
+  height: 0.5px;
+  background: var(--line);
+}
+.directors > p {
+  padding: 0 4px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+.directors .entry-row {
+  grid-template-columns: 46px minmax(0, 1fr) auto;
+}
+.directors .entry-row > b {
+  font-size: 19px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
 .actor-top {
   display: grid;
   justify-items: center;
@@ -1593,20 +1676,22 @@ li + li > .entry-row::before,
   flex: 1;
 }
 .reading progress {
+  margin-top: 7px;
+}
+progress {
   display: block;
   appearance: none;
   width: 100%;
   height: 4px;
-  margin-top: 7px;
   border: 0;
   border-radius: 9px;
   overflow: hidden;
   background: var(--fill);
 }
-.reading progress::-webkit-progress-bar {
+progress::-webkit-progress-bar {
   background: none;
 }
-.reading progress::-webkit-progress-value {
+progress::-webkit-progress-value {
   background: var(--red);
   border-radius: 9px;
   transition: width 0.2s;
@@ -1841,6 +1926,13 @@ li + li > .entry-row::before,
   font-weight: 600;
   color: var(--ink-2);
 }
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: -7px -8px 0 0;
+}
 .card-lead {
   margin-top: 3px;
   font-size: 19px;
@@ -2035,6 +2127,8 @@ li + li > .entry-row::before,
 }
 .empty progress {
   width: 200px;
+}
+:is(.empty, .card) progress {
   margin-top: 14px;
 }
 .deck-film {

@@ -1,6 +1,7 @@
+import { X } from 'lucide-react';
 import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { notices } from '../lib/notice';
-import { cx } from './parts';
+import { cx, IconButton } from './parts';
 
 export const CLOSE_MS = 380;
 
@@ -116,6 +117,12 @@ export const SheetHead = ({ title, left, right }: { title: string; left?: ReactN
     <h2>{title}</h2>
     <span>{right}</span>
   </header>
+);
+
+export const Close = ({ onClose }: { onClose: () => void }) => (
+  <IconButton label="닫기" className="round" onClick={onClose}>
+    <X />
+  </IconButton>
 );
 
 /** The yes/no box and the short messages, above everything else. */

@@ -241,7 +241,7 @@ function Result({ review, read, onApplied }: { review: Review; read: number; onA
               <label className="row">
                 <span className="row-label">
                   본 영화로 기억하기
-                  <small>추천에서 빼고, 별점은 취향에 넣어요. 달력과 통계에는 들어가지 않아요.</small>
+                  <small>추천에서 빼고, 별점은 취향과 감독 통계에 넣어요. 달력과 월별 통계에는 들어가지 않아요.</small>
                 </span>
                 <input type="checkbox" checked={remember} onChange={() => setRemember(!remember)} />
               </label>

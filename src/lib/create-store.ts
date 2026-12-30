@@ -21,7 +21,9 @@ export function createStore<T extends object>(initial: T) {
   };
 }
 
-/** Per-device leftovers (an unfinished form). Storage can be blocked, which must not break the app. */
+let closed = false;
+
+/** What only this device keeps, like an unfinished form. Storage can be blocked, which must not break the app. */
 export const local = {
   read<T>(key: string): T | null {
     try {
@@ -32,11 +34,17 @@ export const local = {
     }
   },
   write(key: string, value: unknown) {
+    if (closed) return;
     try {
       if (value === null) localStorage.removeItem(key);
       else localStorage.setItem(key, JSON.stringify(value));
     } catch {
       /* blocked or full: the form still works, it just cannot be restored */
     }
+  },
+  /** Removes these keys at sign-out. Nothing is written after that until the page is loaded again, not even by a lookup that still runs. */
+  close(...keys: string[]) {
+    for (const key of keys) this.write(key, null);
+    closed = true;
   },
 };
