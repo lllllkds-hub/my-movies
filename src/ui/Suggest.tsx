@@ -4,7 +4,7 @@ import { advice, decide, ENOUGH, guessFor, mark, openAdvice, rate, undo, useFilm
 import { data } from '../data/store';
 import type { Film, Suggestion } from '../lib/suggest';
 import { tmdbMessage } from '../lib/tmdb';
-import type { Mark, Verdict } from '../lib/types';
+import type { Mark, Movie, Verdict } from '../lib/types';
 import { Faces } from './Cast';
 import { Button, cx, Empty, Group, IconButton, LinkRow, Poster, RatingInput, Stars } from './parts';
 import { movieLine } from './Records';
@@ -79,30 +79,39 @@ function Scores({ film, guess }: { film: Film; guess: number | undefined }) {
 
 const points = (stars: number) => `${stars % 1 ? stars.toFixed(1) : stars}점`;
 
-/** "‘겨울 정원’ 4.5점, ‘심야 버스’ 4점을 보고 골랐어요" */
+/** Why a film was picked, in one sentence, and my films behind it. */
+function reason({ because, movie }: Suggestion, lean: Map<string, number> | undefined): { text: string; mine: Movie[] } {
+  const { director, stars } = because[0] ?? {};
+  if (director) {
+    const { name, mine } = director;
+    const text =
+      mine.length > 1
+        ? `${name} 감독의 영화 ${mine.length}편에 평균 ${stars!.toFixed(1)}점을 주셨어요`
+        : `${name} 감독의 ‘${mine[0]!.title}’에 ${points(stars!)}을 주셨어요`;
+    return { text, mine: mine.slice(0, 2) };
+  }
+  const beside = because.filter((s) => s.movie).slice(0, 2);
+  if (beside.length) {
+    return { text: `${beside.map((s) => `‘${s.movie!.title}’ ${points(s.stars!)}`).join(', ')}을 보고 골랐어요`, mine: beside.map((s) => s.movie!) };
+  }
+  const played = because.find((s) => s.actor);
+  if (played) return { text: `${played.actor!.name} 배우가 나온 영화에 평균 ${played.stars!.toFixed(1)}점을 주셨어요`, mine: [] };
+  const liked = movie.genres?.filter((g) => (lean?.get(g) ?? 0) >= 0.1).sort((x, y) => lean!.get(y)! - lean!.get(x)!)[0];
+  return { text: liked ? `별점을 후하게 주시는 ${liked} 영화예요` : 'TMDB 이용자들이 높게 평가한 영화예요', mine: [] };
+}
+
 function Why({ film }: { film: Suggestion }) {
-  const lean = advice.use((s) => s.taste)?.lean;
-  const mine = film.because.filter((s) => s.movie).slice(0, 2);
-  const actor = film.because.find((s) => s.actor);
-  const liked = film.movie.genres?.filter((g) => (lean?.get(g) ?? 0) >= 0.1).sort((a, b) => lean!.get(b)! - lean!.get(a)!)[0];
+  const { text, mine } = reason(film, advice.use((s) => s.taste)?.lean);
   return (
     <p className="why">
       {mine.length > 0 && (
         <span className="why-pics" aria-hidden="true">
-          {mine.map((s) => (
-            <Poster key={s.key} movie={s.movie!} />
+          {mine.map((movie) => (
+            <Poster key={movie.tmdbId} movie={movie} />
           ))}
         </span>
       )}
-      <span>
-        {mine.length > 0
-          ? `${mine.map((s) => `‘${s.movie!.title}’ ${points(s.stars!)}`).join(', ')}을 보고 골랐어요`
-          : actor
-            ? `${actor.actor!.name} 배우가 나온 영화에 평균 ${actor.stars!.toFixed(1)}점을 주셨어요`
-            : liked
-              ? `별점을 후하게 주시는 ${liked} 영화예요`
-              : 'TMDB 이용자들이 높게 평가한 영화예요'}
-      </span>
+      <span>{text}</span>
     </p>
   );
 }
@@ -110,7 +119,7 @@ function Why({ film }: { film: Suggestion }) {
 function Card({ card, rating }: { card: Suggestion; rating: boolean }) {
   const info = useFilmInfo(idOf(card));
   const movie = { ...card.movie, ...info?.movie };
-  const people = [movie.director && `감독 ${movie.director}`, info?.cast.length && `출연 ${info.cast.slice(0, 3).map((a) => a.name).join(', ')}`].filter(Boolean);
+  const people = [info?.director && `감독 ${info.director}`, info?.cast.length && `출연 ${info.cast.slice(0, 3).map((a) => a.name).join(', ')}`].filter(Boolean);
   return (
     <article className="card deck-card">
       <button type="button" className="deck-film" onClick={() => openSheet({ kind: 'film', film: card })}>
@@ -349,7 +358,7 @@ export function FilmSheet({ film, onClose }: { film: Film; onClose: () => void }
           <div>
             <h2>{movie.title}</h2>
             <p className="detail-line">{movieLine({ movie })}</p>
-            {movie.director && <p className="detail-line">감독 {movie.director}</p>}
+            {info?.director && <p className="detail-line">감독 {info.director}</p>}
             <Scores film={film} guess={now?.verdict === 'seen' ? undefined : guess?.guess} />
           </div>
         </div>

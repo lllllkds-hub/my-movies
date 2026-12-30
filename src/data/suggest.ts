@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react';
 import { actors } from '../lib/cast';
 import { createStore, local } from '../lib/create-store';
 import { notify } from '../lib/notice';
-import { expect, learn, liking, starsGiven, suggest, type Film, type Opinion, type Source, type Suggestion, type Taste } from '../lib/suggest';
+import { byDirector, expect, learn, liking, starsGiven, suggest, type Film, type Opinion, type Source, type Suggestion, type Taste } from '../lib/suggest';
 import {
-  eachOf, filmAndNext, filmPage, filmsWith, genreNames, patiently, posterUrl, praised, TmdbError, type FilmPage, type Genres, type TmdbProblem,
+  eachOf, filmAndNext, filmPage, filmsBy, filmsWith, genreNames, patiently, posterUrl, praised, TmdbError, type FilmPage, type Genres, type TmdbProblem,
 } from '../lib/tmdb';
 import type { Entry, Mark, Marks, Verdict } from '../lib/types';
 import { ADVICE, data, saveMarks } from './store';
@@ -14,20 +14,30 @@ const AT_ONCE = 6;
 /** Requests after which the ranking is worked out again; the first film shows after the first round. */
 const ROUND = 24;
 /** Requests each time the tab is opened. What is missing then comes the next time. */
-const MOST = 320;
-/** Films whose neighbours are looked up, the strongest opinions first. More of them hardly change the result. */
-const STRONGEST = 150;
+const MOST = 450;
+/** Films whose neighbours and directors are looked up, the strongest opinions first. More of them hardly change the result. */
+const STRONGEST = 225;
 /** Actors whose other films are looked up. */
 const ACTORS = 6;
 const DAY = 86_400_000;
 const FRESH = 14 * DAY;
+/** Minutes. Among the films of a director are the short ones they began with, which are not what I look for. */
+const SHORT = 40;
 
 /** What TMDB said, kept on this device. */
 interface Answers {
   genres: Genres;
   films: Record<string, Film>;
-  /** Films by what brought them up: "m12" next to film 12, "a34" with actor 34, "w1" and "k1" the best of all and of Korea. */
-  lists: Record<string, { at: number; ids: number[] }>;
+  /** Films by what brought them up: "m12" next to film 12, "a34" with actor 34, "d56" by director 56, "w1" and "k1" the best of all and of Korea. */
+  lists: Record<string, List>;
+}
+interface List {
+  at: number;
+  ids: number[];
+  /** Next to a film: who directed that film. */
+  by?: number[];
+  /** By a director: their name. */
+  name?: string;
 }
 let told: Answers | null = null;
 const answers = () => (told ??= local.read<Answers>(ADVICE) ?? { genres: {}, films: {}, lists: {} });
@@ -81,12 +91,15 @@ function missing(): string[] {
   const { lists, films } = answers();
   const mine = strongest(entries, marks!);
   const near = mine.slice(0, STRONGEST).map((id) => `m${id}`);
+  const directors = new Set(near.flatMap((k) => lists[k]?.by ?? []));
+  const people = [...[...directors].map((id) => `d${id}`), ...favourites(entries).map((f) => `a${f.actor.id}`)];
   const wanted = [
-    'w1', 'k1', ...near.slice(0, ROUND - 2), ...favourites(entries).map((f) => `a${f.actor.id}`), ...near.slice(ROUND - 2), 'k2', 'w2', 'k3', 'w3',
+    'w1', 'k1', ...near.slice(0, ROUND - 2), ...people, ...near.slice(ROUND - 2), 'k2', 'w2', 'k3', 'w3',
     // The votes for my other films are needed to compare us.
     ...mine.slice(STRONGEST).filter((id) => !films[id] && !marks![id]).map((id) => `m${id}`),
   ];
-  return wanted.filter((k) => (lists[k]?.at ?? 0) < Date.now() - FRESH);
+  // Answers from before directors counted do not tell them.
+  return wanted.filter((k) => (lists[k]?.at ?? 0) < Date.now() - FRESH || (k[0] === 'm' && !lists[k]!.by));
 }
 
 async function look(what: string, key: string) {
@@ -94,22 +107,30 @@ async function look(what: string, key: string) {
   const n = +what.slice(1);
   let at = Date.now();
   let found: Film[];
+  let more: Pick<List, 'by' | 'name'> = {};
   try {
     found = await patiently(async () => {
       if (what[0] === 'a') return filmsWith(n, key, t.genres);
+      if (what[0] === 'd') {
+        const { name, films } = await filmsBy(n, key, t.genres);
+        more = { name };
+        return films;
+      }
       if (what[0] !== 'm') return praised(what[0] === 'k', n, key, t.genres);
-      const { film, next } = await filmAndNext(n, key, t.genres);
+      const { film, next, by } = await filmAndNext(n, key, t.genres);
       t.films[n] = film;
+      more = { by };
       return next;
     });
   } catch (e) {
     if (!(e instanceof TmdbError && e.problem === 'other')) throw e;
     // A film that TMDB took out, or a bad moment: worth another try tomorrow.
     found = [];
+    more = what[0] === 'm' ? { by: [] } : {};
     at -= FRESH - DAY;
   }
   for (const f of found) t.films[idOf(f)] ??= f;
-  t.lists[what] = { at, ids: found.map(idOf) };
+  t.lists[what] = { at, ids: found.map(idOf), ...more };
 }
 
 let busy = false;
@@ -174,6 +195,8 @@ function rank() {
   const taste = learn([...mine, ...refused.map((film) => ({ film, stars: mid - 1, weight: 0.5 }))]);
 
   const listOf = (k: string) => (lists[k]?.ids ?? []).flatMap((id) => films[id] ?? []);
+  const directed = new Map<number, Film[]>();
+  for (const [id, { film }] of rated) for (const d of lists[`m${id}`]?.by ?? []) directed.set(d, [...(directed.get(d) ?? []), film]);
   const sources: Source[] = [
     ...[...rated].filter(([id]) => lists[`m${id}`]).map(([id, { film, movie, stars }]) => ({
       key: `m${id}`, over: stars - expect(taste, film), liking: liking(taste, stars), films: listOf(`m${id}`), movie, stars,
@@ -181,6 +204,13 @@ function rank() {
     ...favourites(entries).map(({ actor, films: met, stars }) => {
       const over = met.flatMap((e) => (rated.has(e.movie.tmdbId!) ? [e.rating - expect(taste, rated.get(e.movie.tmdbId!)!.film)] : []));
       return { key: `a${actor.id}`, over: over.reduce((a, b) => a + b, 0) / (over.length + 1), liking: liking(taste, stars), films: listOf(`a${actor.id}`), actor, stars };
+    }),
+    ...[...directed].flatMap(([d, mine]) => {
+      const made = lists[`d${d}`];
+      if (!made?.name) return [];
+      // Hardly anyone voted on some of my films, which keeps them off the list.
+      const all = new Map([...listOf(`d${d}`), ...mine].map((f) => [idOf(f), f]));
+      return byDirector(taste, d, made.name, [...all.values()], rated) ?? [];
     }),
     { key: 'best', over: 0, liking: 0, films: ['w1', 'k1', 'w2', 'k2', 'w3', 'k3'].flatMap(listOf) },
   ];
@@ -215,20 +245,30 @@ export function guessFor(film: Film): Suggestion | null {
 
 /* ---------- The card ---------- */
 
-/** The best film left. What brought up the last two takes a rest, so that one film does not bring ten of a kind in a row. */
-function draw() {
+/** The best films left. What brought up the last two takes a rest, so that one film or director does not bring ten of a kind in a row. */
+function upNext(): Suggestion[] {
   const { list, card, past } = advice.get();
-  const over = new Set([...past.map((p) => idOf(p.card)), ...(card ? [idOf(card)] : [])]);
-  const rest = past.slice(-2).map((p) => p.card.because[0]?.key ?? 'best');
-  const best = list.filter((s) => !over.has(idOf(s))).slice(0, 12);
-  advice.set({ card: best.find((s) => !rest.includes(s.because[0]?.key ?? 'best')) ?? best[0] ?? null, rating: false });
+  const shown = past.map((p) => p.card);
+  if (card && shown.at(-1) !== card) shown.push(card);
+  const over = new Set(shown.map(idOf));
+  const reason = (s: Suggestion) => s.because[0]?.key ?? 'best';
+  const tired = shown.slice(-2).map(reason);
+  const best = list.filter((s) => !over.has(idOf(s)) && (loaded.get(idOf(s))?.movie.runtime ?? SHORT) >= SHORT).slice(0, 12);
+  return [...best.filter((s) => !tired.includes(reason(s))), ...best.filter((s) => tired.includes(reason(s)))];
+}
+
+function draw() {
+  const next = upNext();
+  // A director's film may turn out to be a short one. Until its page is here, another goes first.
+  const sure = next.find((s) => loaded.has(idOf(s)) || !s.because.some((x) => x.director));
+  advice.set({ card: sure ?? next[0] ?? null, rating: false });
   prepare();
 }
 
 /** Loads the card's film and the ones likely to follow it. */
 function prepare() {
-  const { card, list } = advice.get();
-  for (const s of [...(card ? [card] : []), ...list.slice(0, 4)]) {
+  const { card } = advice.get();
+  for (const s of [...(card ? [card] : []), ...upNext().slice(0, 4)]) {
     void filmInfo(idOf(s)).catch(() => undefined);
     const src = posterUrl(s.movie.poster, 'w500');
     if (src?.startsWith('https:')) Object.assign(new Image(), { crossOrigin: 'anonymous', src });
@@ -277,13 +317,14 @@ export function undo() {
 
 const pages = new Map<number, Promise<FilmPage>>();
 const loaded = new Map<number, FilmPage>();
-/** Korean names of actors, by number. */
+/** Korean names of actors and directors, by number. */
 const names = new Map<number, string>();
 
 function filmInfo(id: number): Promise<FilmPage> {
   let p = pages.get(id);
   if (!p) {
     if (!names.size) for (const e of data.get().entries) for (const a of e.movie.cast ?? []) names.set(a.id, a.name);
+    for (const [k, { name }] of Object.entries(answers().lists)) if (name) names.set(+k.slice(1), name);
     p = patiently(() => filmPage(id, data.get().settings.tmdbKey ?? '', names, AT_ONCE));
     p.then((page) => loaded.set(id, page), () => pages.delete(id));
     pages.set(id, p);

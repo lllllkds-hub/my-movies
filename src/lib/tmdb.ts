@@ -41,16 +41,18 @@ interface RawDetails extends RawMovie {
   runtime: number | null;
   genres: { name: string }[];
   overview?: string;
-  credits?: { cast?: RawActor[]; crew: { job: string; name: string }[] };
+  credits?: { cast?: RawActor[]; crew: (RawPerson & { job: string })[] };
 }
 interface RawPage {
   results: RawMovie[];
   total_pages?: number;
 }
 
-interface RawActor {
+interface RawPerson {
   id: number;
   name: string;
+}
+interface RawActor extends RawPerson {
   profile_path: string | null;
 }
 
@@ -163,6 +165,8 @@ export async function movieDetails(id: number, key: string, signal?: AbortSignal
   return fromDetails(await get<RawDetails>(`/movie/${id}`, { append_to_response: 'credits' }, key, signal));
 }
 
+const directors = (m: RawDetails) => m.credits?.crew.filter((c) => c.job === 'Director') ?? [];
+
 const fromDetails = (m: RawDetails): Movie => ({
   tmdbId: m.id,
   title: m.title,
@@ -171,7 +175,7 @@ const fromDetails = (m: RawDetails): Movie => ({
   ...(m.runtime && { runtime: m.runtime }),
   ...(m.genres.length && { genres: m.genres.map((g) => g.name) }),
   ...(m.poster_path && { poster: m.poster_path }),
-  ...directors(m),
+  ...(directors(m).length && { director: directors(m).map((c) => c.name).join(', ') }),
 });
 
 /** Every poster of a film, re-releases included: the Korean ones first, then those without words, then the rest. */
@@ -183,11 +187,6 @@ export async function moviePosters(id: number, key: string, signal?: AbortSignal
   const rank = (p: RawPoster) => (p.iso_639_1 === 'ko' ? 0 : p.iso_639_1 ? 2 : 1);
   return posters.sort((a, b) => rank(a) - rank(b)).map((p) => p.file_path);
 }
-
-const directors = (m: RawDetails) => {
-  const names = m.credits?.crew.filter((c) => c.job === 'Director').map((c) => c.name) ?? [];
-  return names.length ? { director: names.join(', ') } : {};
-};
 
 /**
  * The Korean name among a person's other names. TMDB gives it by itself only for those who have a Korean page.
@@ -219,7 +218,7 @@ const leads = (cast: RawActor[], most: number) => [...new Map(cast.map((a) => [a
 const toActor = (a: RawActor, names: Map<number, string>): Actor => ({ id: a.id, name: names.get(a.id)!, ...(a.profile_path && { photo: a.profile_path }) });
 
 /** Finds the Korean names of these people and adds them to `names`. */
-async function learnNames(people: RawActor[], key: string, names: Map<number, string>, atOnce: number) {
+async function learnNames(people: RawPerson[], key: string, names: Map<number, string>, atOnce: number) {
   for (const a of people) if (/[가-힣]/.test(a.name)) names.set(a.id, a.name);
   const foreign = [...new Map(people.filter((a) => !names.has(a.id)).map((a) => [a.id, a])).values()];
   await eachOf(foreign, atOnce, async (a) => {
@@ -248,15 +247,27 @@ const toFilm = (m: RawMovie, genres: Genres): Film => {
 const worthAMention = (list: RawMovie[], genres: Genres) =>
   list.filter((m) => !m.adult && m.release_date && m.release_date <= today() && (m.vote_count ?? 0) >= 10).map((m) => toFilm(m, genres));
 
-/** A film with the votes of TMDB's users, and the films that TMDB recommends beside it. */
-export async function filmAndNext(id: number, key: string, genres: Genres): Promise<{ film: Film; next: Film[] }> {
+/** A film with the votes of TMDB's users, the films that TMDB recommends beside it, and the numbers of its directors. */
+export async function filmAndNext(id: number, key: string, genres: Genres): Promise<{ film: Film; next: Film[]; by: number[] }> {
   const films = await sample();
   if (films) return films.next(id);
-  const m = await get<RawDetails & { recommendations?: RawPage }>(`/movie/${id}`, { append_to_response: 'recommendations' }, key);
+  const m = await get<RawDetails & { recommendations?: RawPage }>(`/movie/${id}`, { append_to_response: 'recommendations,credits' }, key);
   return {
     film: { movie: fromDetails(m), vote: m.vote_average ?? 0, votes: m.vote_count ?? 0 },
     next: worthAMention(m.recommendations?.results ?? [], genres),
+    by: directors(m).map((c) => c.id),
   };
+}
+
+/** The Korean name of a director and what they made, the best known first. */
+export async function filmsBy(director: number, key: string, genres: Genres): Promise<{ name: string; films: Film[] }> {
+  const films = await sample();
+  if (films) return films.by(director);
+  const p = await get<RawPerson & { also_known_as?: string[]; movie_credits?: { crew: (RawMovie & { job: string })[] } }>(
+    `/person/${director}`, { append_to_response: 'movie_credits' }, key,
+  );
+  const made = (p.movie_credits?.crew ?? []).filter((m) => m.job === 'Director').sort((a, b) => (b.vote_count ?? 0) - (a.vote_count ?? 0));
+  return { name: /[가-힣]/.test(p.name) ? p.name : koreanName(p.name, p.also_known_as ?? []), films: worthAMention(made, genres) };
 }
 
 /** What an actor is best known for. */
@@ -289,6 +300,8 @@ export interface FilmPage {
   movie: Movie;
   plot: string;
   cast: Actor[];
+  /** The directors with their Korean names. A record keeps the names that TMDB gives, as all the others do. */
+  director: string;
 }
 
 export async function filmPage(id: number, key: string, names: Map<number, string>, atOnce: number): Promise<FilmPage> {
@@ -296,8 +309,13 @@ export async function filmPage(id: number, key: string, names: Map<number, strin
   if (films) return films.page(id);
   const m = await get<RawDetails>(`/movie/${id}`, { append_to_response: 'credits' }, key);
   const cast = leads(m.credits?.cast ?? [], 6);
-  await learnNames(cast, key, names, atOnce);
-  return { movie: fromDetails(m), plot: m.overview?.trim() ?? '', cast: cast.map((a) => toActor(a, names)) };
+  await learnNames([...cast, ...directors(m)], key, names, atOnce);
+  return {
+    movie: fromDetails(m),
+    plot: m.overview?.trim() ?? '',
+    cast: cast.map((a) => toActor(a, names)),
+    director: directors(m).map((c) => names.get(c.id)).join(', '),
+  };
 }
 
 export const checkKey = (key: string) => get('/configuration', {}, key).then(() => true);

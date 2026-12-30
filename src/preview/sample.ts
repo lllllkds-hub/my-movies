@@ -148,14 +148,16 @@ export const catalog = {
   /** Two or three films that share a genre with this one. */
   next: async (id: number) => {
     const m = [...movies, ...more.map((f) => f.movie)].find((x) => x.tmdbId === id)!;
-    return { film: votes(m), next: more.filter((f) => f.movie.genres!.some((g) => m.genres!.includes(g)) && (f.movie.tmdbId! + id) % 3) };
+    return { film: votes(m), next: more.filter((f) => f.movie.genres!.some((g) => m.genres!.includes(g)) && (f.movie.tmdbId! + id) % 3), by: [id % 10] };
   },
+  /** Each of the ten directors made one of the films to suggest and a few of the others. */
+  by: async (n: number) => ({ name: MORE[n]![6], films: [more[n]!, ...movies.filter((m) => m.tmdbId! % 10 === n).map(votes)] }),
   praised: async () => more,
   rated: async (q: string) => [...movies.map(votes), ...more].filter((f) => bare(f.movie.title).includes(bare(q))),
   page: async (id: number): Promise<FilmPage> => {
     const i = more.findIndex((f) => f.movie.tmdbId === id);
-    if (i < 0) return { movie: movies.find((m) => m.tmdbId === id)!, plot: '', cast: castOf(id % 33) };
+    if (i < 0) return { movie: movies.find((m) => m.tmdbId === id)!, plot: '', cast: castOf(id % 33), director: MORE[id % 10]![6] };
     const [, , runtime, , , , director, plot] = MORE[i]!;
-    return { movie: { ...more[i]!.movie, runtime, director }, plot, cast: castOf(i + 3) };
+    return { movie: { ...more[i]!.movie, runtime, director }, plot, cast: castOf(i + 3), director };
   },
 };

@@ -15,18 +15,20 @@ export interface Opinion {
   weight?: number;
 }
 
-/** Films that belong together for a reason: TMDB lists them next to one of mine, or one actor plays in all of them. */
+/** Films that belong together for a reason: TMDB lists them next to one of mine, or they share an actor or a director. */
 export interface Source {
   /** Tells sources apart. */
   key: string;
-  /** How many stars more, or fewer, I gave that film, or the films with that actor, than was to be expected. */
+  /** How many stars more, or fewer, I gave that film, or the films of that person, than was to be expected. */
   over: number;
   /** 0 to 1: how much I like what this source stands for. */
   liking: number;
   films: Film[];
-  /** What it stands for, to tell why a film was suggested: a film of mine or an actor, and my stars for it. */
+  /** What it stands for, to tell why a film was suggested: a film of mine or a person, and my stars for it. */
   movie?: Movie;
   actor?: Actor;
+  /** With my films of theirs, the best first. */
+  director?: { name: string; mine: Movie[] };
   stars?: number;
 }
 
@@ -43,7 +45,7 @@ export interface Taste {
 export interface Suggestion extends Film {
   /** The stars I will probably give it. */
   guess: number;
-  /** The sources that brought it up, the strongest reason first. */
+  /** The sources I like that brought it up, the strongest reason first. */
   because: Source[];
 }
 
@@ -58,6 +60,10 @@ export const TUNE = {
   followAt: 0.8,
   genre: 8,
   near: 4,
+  /** The same for directors: with 3, three of their films count for half of what they say together. */
+  director: 3,
+  /** A director I like is worth this many films next to one I like. */
+  directorPull: 1.5,
   /** What being suggested by films I like counts for, beside the stars it will probably get. */
   pull: 0.5,
   /** How far down its list a film loses half its weight. */
@@ -111,6 +117,21 @@ export function expect(t: Taste, f: Film): number {
 /** How much stars from me count as liking a film: 0 well below my mean, 1 well above it. */
 export const liking = (t: Taste, stars: number) => Math.max(0, Math.min(1, 0.5 + (stars - t.mine) / 2));
 
+/** What my stars for a director's films say about the rest of them. Nothing without such a film. */
+export function byDirector(t: Taste, id: number, name: string, films: Film[], rated: ReadonlyMap<number, Opinion & { movie: Movie }>): Source | null {
+  const mine = films.flatMap((f) => rated.get(f.movie.tmdbId!) ?? []).sort((a, b) => b.stars - a.stars);
+  if (!mine.length) return null;
+  const stars = sum(mine.map((m) => m.stars)) / mine.length;
+  return {
+    key: `d${id}`,
+    over: sum(mine.map((m) => m.stars - expect(t, m.film))) / (mine.length + TUNE.director),
+    liking: liking(t, stars),
+    films,
+    director: { name, mine: mine.map((m) => m.movie) },
+    stars,
+  };
+}
+
 /** Every film of the sources that I do not know yet, the likeliest favourites first. */
 export function suggest(t: Taste, sources: Source[], known: ReadonlySet<number>): Suggestion[] {
   const found = new Map<number, { film: Film; from: { source: Source; near: number }[] }>();
@@ -126,14 +147,20 @@ export function suggest(t: Taste, sources: Source[], known: ReadonlySet<number>)
   const scored = [...found.values()].map(({ film, from }) => {
     const base = expect(t, film);
     // A film next to those I gave more stars than usual will probably do better than its votes alone say.
-    const near = sum(from.map((x) => x.near));
-    const guess = base + sum(from.map((x) => x.near * x.source.over)) / (near + TUNE.near);
-    const liked = from.map((x) => ({ ...x, pull: x.near * x.source.liking })).sort((a, b) => b.pull - a.pull);
-    const pull = sum(liked.map((x) => x.pull));
+    const beside = from.filter((x) => !x.source.director);
+    const near = sum(beside.map((x) => x.near));
+    // What a director is worth to me holds for all their films alike. Two directors of one film share it.
+    const directors = Math.max(1, from.length - beside.length);
+    const directed = sum(from.map((x) => (x.source.director ? x.source.over / directors : 0)));
+    const guess = base + directed + sum(beside.map((x) => x.near * x.source.over)) / (near + TUNE.near);
+    const weight = (x: (typeof from)[number]) => (x.source.director ? TUNE.directorPull / directors : x.near);
+    const pull = sum(from.map((x) => weight(x) * x.source.liking));
+    /** What got more stars than I usually give explains a film best. */
+    const speaks = (x: (typeof from)[number]) => weight(x) * (x.source.liking - 0.5);
     return {
       ...film,
       guess: Math.max(0.5, Math.min(5, guess)),
-      because: liked.filter((x) => x.pull > 0).map((x) => x.source),
+      because: from.filter((x) => x.source.liking >= 0.5).sort((a, b) => speaks(b) - speaks(a)).map((x) => x.source),
       score: guess + TUNE.pull * Math.log1p(pull),
     };
   });
