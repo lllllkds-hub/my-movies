@@ -58,6 +58,11 @@ describe('제목으로 영화 찾기', () => {
     expect((await findRated(rated('쌍둥이', 4, 3), search)).map((f) => f.movie.tmdbId)).toEqual([2, 1]);
   });
 
+  it('제목이 같은 영화가 목록에 두 편이면 별점이 같아도 두 편을 찾는다', async () => {
+    const two = among([film(1, '쌍둥이', 500), film(2, '쌍둥이', 90), film(3, '쌍둥이', 10)]);
+    expect((await findRated(rated('쌍둥이', 4, 4), two)).map((f) => f.movie.tmdbId)).toEqual([1, 2]);
+  });
+
   it('짧은 제목은 뒤쪽까지 찾아보고, 긴 제목은 첫 쪽에서 끝낸다', async () => {
     const many = Array.from({ length: 30 }, (_, i) => film(100 + i, `별 ${'가나다라마바사아자차'[i % 10]}${i}`, 900));
     const short = among([...many, film(1, '별', 800)]);
@@ -68,6 +73,31 @@ describe('제목으로 영화 찾기', () => {
   it('띄어쓰기가 다르면 바꿔서 다시 찾는다', async () => {
     const strict: Search = async (q) => ({ films: q === '유리 도시 2' ? [film(1, '유리 도시 2')] : [], more: false });
     expect((await findRated(rated('유리 도시2', 5), strict)).map((f) => f.movie.tmdbId)).toEqual([1]);
+  });
+});
+
+describe('별표 없이 복사된 목록', () => {
+  it('제목 아래에 숫자만 있어도 읽고, 포스터에 붙은 숫자와 빈 줄은 건너뛴다', () => {
+    const text = '평가\n\n+2\n고래의 시간\n4.5\n\n \n\n+3\n심야 버스\n3.0\n\u00a0\n1999\n0.5\n\n+4\n겨울 정원\n5.0\n';
+    expect(readRated(text)).toEqual([rated('고래의 시간', 4.5), rated('심야 버스', 3), rated('1999', 0.5), rated('겨울 정원', 5)]);
+  });
+
+  it('한 줄로 정리한 목록도 읽고, 숫자로 끝나는 제목을 별점과 가려낸다', () => {
+    const text = '고래의 시간 4.5\n겨울 정원  3.0\n유리 도시 2 2.0\n심야 버스\n+3\n1.5\n달나라 2.0\n3.5\n달나라 3.0\n평가함 ★ 4.0';
+    expect(readRated(text)).toEqual([
+      rated('고래의 시간', 4.5), rated('겨울 정원', 3), rated('유리 도시 2', 2), rated('심야 버스', 1.5), rated('달나라 2.0', 3.5), rated('달나라 3.0', 4),
+    ]);
+  });
+
+  it('별점이 아닌 숫자는 읽지 않는다', () => {
+    expect(readRated('별점 평균 3.7\n평가 606\n버전 5.5\n0.0')).toEqual([]);
+  });
+
+  it('제목이 같은 영화는 별점이 같아도 두 편으로 세고, 목록을 두 번 붙여 넣으면 한 번만 센다', () => {
+    const text = '쌍둥이 4.0\n고래의 시간 4.5\n겨울 정원 3.0\n쌍둥이! 4.0\n심야 버스 2.0\n';
+    const once = [rated('쌍둥이', 4, 4), rated('고래의 시간', 4.5), rated('겨울 정원', 3), rated('심야 버스', 2)];
+    expect(readRated(text)).toEqual(once);
+    expect(readRated(text + text)).toEqual([rated('쌍둥이', 4), ...once.slice(1)]);
   });
 });
 
@@ -98,6 +128,14 @@ describe('바뀌는 내용', () => {
     const r = review(list, entries, new Map([[list[0]!, [film(9, '유리 도시')]], [list[2]!, [film(9, '유리 도시')]]]));
     expect(r.seen.map((s) => [s.film.movie.tmdbId, s.stars])).toEqual([[9, 4]]);
     expect(r.missing).toEqual(['모르는 영화']);
+  });
+
+  it('제목이 같은 두 편의 별점이 같으면 둘 다 그 별점을 받는다', () => {
+    const list = [rated('밤손님', 4, 4), rated('겨울 정원', 5, 5)];
+    const r = review(list, entries, new Map([[list[0]!, [film(21, '밤손님'), film(22, '밤손님')]]]));
+    expect(r.twins).toEqual([]);
+    expect(r.seen.map((s) => [s.film.movie.tmdbId, s.stars])).toEqual([[21, 4], [22, 4]]);
+    expect(r.changes.map((c) => [c.entry.id, c.stars])).toEqual([['d', 5]]);
   });
 
   it('제목이 같은데 별점이 다르면 기록을 건드리지 않고, 달력에 없으면 별점 없이 기억한다', () => {

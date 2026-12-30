@@ -64,7 +64,7 @@ export function Watcha({ onClose }: { onClose: () => void }) {
           if (!signal.aborted) setStep({ at: 'search', done: ++done, of: ask.length });
         });
       }
-      setStep({ at: 'review', review: review(list, watched(), found), read: list.length });
+      setStep({ at: 'review', review: review(list, watched(), found), read: list.reduce((n, r) => n + r.stars.length, 0) });
     } catch (e) {
       if (signal.aborted) return;
       if (!(e instanceof TmdbError)) console.error(e);
@@ -96,7 +96,7 @@ export function Watcha({ onClose }: { onClose: () => void }) {
               </li>
               <li>별점을 준 영화가 끝까지 나오도록 맨 아래까지 내려요</li>
               <li>Ctrl+A로 전체를 선택하고 Ctrl+C로 복사해요</li>
-              <li>아래 칸을 누르고 Ctrl+V로 붙여 넣어요</li>
+              <li>아래 칸을 누르고 Ctrl+V로 붙여 넣어요. 다른 글자가 섞여 있어도 그대로 두면 돼요</li>
             </ol>
           </Group>
           {step.trouble && (

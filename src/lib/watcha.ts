@@ -3,35 +3,52 @@ import type { Film } from './suggest';
 import { respell } from './tmdb';
 import type { Entry, Marks } from './types';
 
-/** A film of the copied list. It has more than one number of stars when films of the same name are in it. */
+/** A film of the copied list, or films of the same name: then it has the stars of each. */
 export interface Rated {
   title: string;
   stars: number[];
 }
 
 const STARS = /[★☆⭐]\uFE0F?\s*([0-5](?:[.,]\d)?)(?![\d.])/g;
+/** Where the star is a picture only the number gets copied, in a line of its own or behind the title. */
+const NUMBER = /^(?:(.*\S) )?([0-4][.,][05]|5[.,]0)$/;
 /** "평균 ★ 3.9" is what everyone gives, "예상 ★ 4.1" a guess. */
 const NOT_MINE = /(?:평균|예상)\s*(?:별점)?$/;
 /** What stands between a title and its stars when all is in one line. */
 const FILLER = /(?:\s*(?:평가함|(?:평균|예상)\s*(?:별점)?|[・·|:,-]))+$/;
 /** "2019 ・ 미국", but not a film called "1999". */
 const ABOUT = /^(?:19|20)\d\d\s*[・·•|,/]/;
-const BUTTON = /^(?:평가함|평가|영화|보고\s?싶어요|보는\s?중|더\s?보기)$/;
+/** Words of the page, and the "+3" on a poster for the other places to watch it. */
+const BUTTON = /^(?:평가함|평가|영화|보고\s?싶어요|보는\s?중|더\s?보기|\+\d+)$/;
 
-/** Reads the list of rated films as copied from 왓챠피디아: a title, and in the line below it "평가함 ★ 4.5". */
+/** Every number of stars in a line, with the words in front of it. */
+function starsIn(line: string): { stars: string; before: string }[] {
+  let from = 0;
+  const all = [...line.matchAll(STARS)].map((m) => {
+    const before = line.slice(from, m.index).trim();
+    from = m.index + m[0].length;
+    return { stars: m[1]!, before };
+  });
+  const plain = all.length ? null : NUMBER.exec(line);
+  return plain ? [{ stars: plain[2]!, before: plain[1] ?? '' }] : all;
+}
+
+/** Reads the list of rated films as copied from 왓챠피디아: a title, and in the line below it "평가함 ★ 4.5" or just "4.5". */
 export function readRated(text: string): Rated[] {
   const films = new Map<string, Rated>();
+  const lines = text
+    .normalize('NFC')
+    .split(/[\r\n]+/)
+    .map((l) => l.replace(/[\u200B-\u200F\uFEFF]/g, '').replace(/\s+/g, ' ').trim())
+    .filter((l) => l && !BUTTON.test(l));
   let title = '';
-  for (const raw of text.normalize('NFC').split(/[\r\n]+/)) {
-    const line = raw.replace(/[\u200B-\u200F\uFEFF]/g, '').replace(/\s+/g, ' ').trim();
-    let from = 0;
-    const all = [...line.matchAll(STARS)].map((m) => {
-      const before = line.slice(from, m.index).trim();
-      from = m.index + m[0].length;
-      return { stars: m[1]!, before };
-    });
-    if (!all.length) {
-      if (line && !ABOUT.test(line) && !BUTTON.test(line)) title = line;
+  for (const [i, line] of lines.entries()) {
+    const all = starsIn(line);
+    const next = starsIn(lines[i + 1] ?? '')[0];
+    // "달나라 2.0" with "3.5" in the line below is a title that ends in a number.
+    const titled = all[0]?.before && !/[★☆⭐]/.test(line) && next && !next.before.replace(FILLER, '');
+    if (!all.length || titled) {
+      if (!ABOUT.test(line)) title = line;
       continue;
     }
     const name = all.map((x) => x.before.replace(FILLER, '')).find(Boolean) || title;
@@ -44,10 +61,13 @@ export function readRated(text: string): Rated[] {
     title = '';
     if (!name || !stars) continue;
     const film = films.get(filmName(name)) ?? { title: name, stars: [] };
-    if (!film.stars.includes(stars)) film.stars.push(stars);
+    film.stars.push(stars);
     films.set(filmName(name), film);
   }
-  return [...films.values()];
+  const list = [...films.values()];
+  // Nearly every film twice is one list pasted twice, a few are films of the same name.
+  if (list.filter((r) => r.stars.length > 1).length * 2 > list.length) for (const r of list) r.stars = [...new Set(r.stars)];
+  return list;
 }
 
 /** One page of what a title finds. */
@@ -120,7 +140,7 @@ export function review(list: Rated[], entries: Entry[], found: Map<Rated, Film[]
   for (const r of list) {
     const films = found.get(r) ?? [];
     const records = byName.get(filmName(r.title)) ?? films.flatMap((f) => byId.get(f.movie.tmdbId!) ?? []);
-    const clear = r.stars.length === 1;
+    const clear = new Set(r.stars).size === 1;
     if (!clear) out.twins.push(r.title);
     if (records.length) {
       if (!clear) continue;
