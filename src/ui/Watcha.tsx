@@ -4,6 +4,7 @@ import { data, saveMany, saveMarks } from '../data/store';
 import { shortDate } from '../lib/dates';
 import { notify } from '../lib/notice';
 import { eachOf, genreNames, patiently, searchFilms, TmdbError, tmdbMessage } from '../lib/tmdb';
+import type { Entry, Mark, Marks } from '../lib/types';
 import type { Review } from '../lib/watcha';
 import { Button, Group, IconButton, Poster } from './parts';
 import { SheetHead } from './Sheet';
@@ -14,10 +15,24 @@ const AT_ONCE = 6;
 type Step =
   | { at: 'paste'; trouble?: string }
   | { at: 'search'; done: number; of: number }
-  | { at: 'review'; review: Review; read: number };
+  | { at: 'review'; review: Review; read: number }
+  | Applied;
+
+interface Applied {
+  at: 'done';
+  stars: number;
+  seen: number;
+  undo: () => Promise<void>;
+}
 
 /** Films that were watched, without those booked for a later day. */
 const watched = () => data.get().entries.filter((e) => e.date <= ui.get().today);
+
+/** In parts, because the cloud takes at most 500 records at once. */
+async function write(entries: Entry[], marks: Record<string, Mark | null>) {
+  for (let i = 0; i < entries.length; i += 200) await saveMany(entries.slice(i, i + 200));
+  if (Object.keys(marks).length) await saveMarks(marks);
+}
 
 /** Takes over the stars from the list of rated films on 왓챠피디아, which the user copies there and pastes here. */
 export function Watcha({ onClose }: { onClose: () => void }) {
@@ -117,8 +132,10 @@ export function Watcha({ onClose }: { onClose: () => void }) {
             <p>편수가 많으면 1~2분 걸려요. 이 화면을 열어 두세요.</p>
           </div>
         </div>
+      ) : step.at === 'review' ? (
+        <Result {...step} onApplied={setStep} />
       ) : (
-        <Result {...step} onClose={onClose} />
+        <Done {...step} onClose={onClose} />
       )}
     </>
   );
@@ -138,7 +155,7 @@ const Titles = ({ title, note, list }: { title: string; note: string; list: stri
   );
 
 /** What would change. Nothing has changed before "적용하기". */
-function Result({ review, read, onClose }: { review: Review; read: number; onClose: () => void }) {
+function Result({ review, read, onApplied }: { review: Review; read: number; onApplied: (a: Applied) => void }) {
   const [on, setOn] = useState(() => new Set(review.changes.filter((c) => c.on).map((c) => c.entry.id)));
   const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -149,25 +166,26 @@ function Result({ review, read, onClose }: { review: Review; read: number; onClo
   const apply = async () => {
     setBusy(true);
     const now = Date.now();
+    // As they are now, not as they were when the list was read.
+    const { entries, marks } = data.get();
+    const stars = new Map(review.changes.filter((c) => on.has(c.entry.id)).map((c) => [c.entry.id, c.stars]));
+    const old = new Map(entries.filter((e) => stars.has(e.id)).map((e) => [e.id, e.rating]));
+    const rate = (by: Map<string, number>, at: number) => data.get().entries.filter((e) => by.has(e.id)).map((e) => ({ ...e, rating: by.get(e.id)!, updatedAt: at }));
+    const fresh: Marks = Object.fromEntries(
+      seen.map(({ film, stars: s }) => {
+        const id = film.movie.tmdbId!;
+        const before = marks?.[id];
+        return [id, { ...film, verdict: 'seen' as const, rating: s || (before?.verdict === 'seen' ? before.rating : 0), updatedAt: now }];
+      }),
+    );
     try {
-      // As they are now, not as they were when the list was read.
-      const stars = new Map(review.changes.filter((c) => on.has(c.entry.id)).map((c) => [c.entry.id, c.stars]));
-      const entries = data.get().entries.filter((e) => stars.has(e.id)).map((e) => ({ ...e, rating: stars.get(e.id)!, updatedAt: now }));
-      for (let i = 0; i < entries.length; i += 200) await saveMany(entries.slice(i, i + 200));
-      const before = data.get().marks ?? {};
-      if (seen.length) {
-        await saveMarks(
-          Object.fromEntries(
-            seen.map(({ film, stars: s }) => {
-              const id = film.movie.tmdbId!;
-              const old = before[id];
-              return [id, { ...film, verdict: 'seen' as const, rating: s || (old?.verdict === 'seen' ? old.rating : 0), updatedAt: now }];
-            }),
-          ),
-        );
-      }
-      notify([entries.length && `별점 ${entries.length}개를 바꿨어요`, seen.length && `본 영화 ${seen.length.toLocaleString()}편을 기억할게요`].filter(Boolean).join('. '));
-      onClose();
+      await write(rate(stars, now), fresh);
+      onApplied({
+        at: 'done',
+        stars: old.size,
+        seen: seen.length,
+        undo: () => write(rate(old, Date.now()), Object.fromEntries(Object.keys(fresh).map((id) => [id, marks?.[id] ?? null]))),
+      });
     } catch (e) {
       console.error(e);
       setBusy(false);
@@ -240,6 +258,42 @@ function Result({ review, read, onClose }: { review: Review; read: number; onClo
       <div className="sheet-foot">
         <Button look="fill" className="wide-btn" disabled={busy || (!on.size && !seen.length)} onClick={() => void apply()}>
           {on.size || seen.length ? '적용하기' : '바뀌는 내용이 없어요'}
+        </Button>
+      </div>
+    </>
+  );
+}
+
+/** A backup does not bring back stars that were changed later, so this is the place to take it all back. */
+function Done({ stars, seen, undo, onClose }: Applied & { onClose: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const back = async () => {
+    setBusy(true);
+    try {
+      await undo();
+      notify('가져오기 전으로 되돌렸어요');
+      onClose();
+    } catch (e) {
+      console.error(e);
+      setBusy(false);
+      notify('되돌리지 못했어요. 잠시 뒤에 다시 눌러 주세요.');
+    }
+  };
+  return (
+    <>
+      <div className="scroll">
+        <div className="empty" role="status">
+          <strong>{stars ? `별점 ${stars.toLocaleString()}개를 바꿨어요` : `본 영화 ${seen.toLocaleString()}편을 기억할게요`}</strong>
+          {stars > 0 && seen > 0 && <p>달력에 없는 본 영화 {seen.toLocaleString()}편도 기억할게요.</p>}
+          <p>잘못 바뀐 것이 있으면 이 화면을 닫기 전에 되돌릴 수 있어요.</p>
+        </div>
+      </div>
+      <div className="sheet-foot">
+        <Button look="fill" className="wide-btn" onClick={onClose}>
+          완료
+        </Button>
+        <Button className="wide-btn" disabled={busy} onClick={() => void back()}>
+          되돌리기
         </Button>
       </div>
     </>

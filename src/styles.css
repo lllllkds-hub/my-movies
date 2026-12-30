@@ -2400,7 +2400,12 @@ li + li > .entry-row::before,
 }
 .sheet-foot {
   flex: none;
+  display: grid;
+  gap: 8px;
   padding: 10px 16px 16px;
+}
+.sheet-foot .btn.soft {
+  background: var(--fill);
 }
 
 /* ---------- Wrap-up ---------- */
