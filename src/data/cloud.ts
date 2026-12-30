@@ -8,7 +8,7 @@ import {
   type Firestore,
 } from 'firebase/firestore';
 import { FIREBASE } from '../config';
-import type { Entry, Settings } from '../lib/types';
+import type { Actor, Entry, Settings } from '../lib/types';
 import type { PhotoWrites, Repo, Snapshot } from './repo';
 
 const app = initializeApp(FIREBASE!);
@@ -87,6 +87,13 @@ export class CloudRepo implements Repo {
     const b = writeBatch(this.db);
     for (const e of entries) b.set(this.at('entries', e.id), e);
     b.commit().catch(this.fail);
+  }
+
+  async addCasts(casts: { id: string; cast: Actor[] }[]) {
+    const b = writeBatch(this.db);
+    for (const { id, cast } of casts) b.update(this.at('entries', id), { 'movie.cast': cast });
+    // Not worth a message: it fails when a record was just deleted elsewhere, and the rest is done the next time.
+    b.commit().catch(console.warn);
   }
 
   async remove(e: Entry) {

@@ -1,13 +1,15 @@
 import { ChevronLeft, ChevronRight, Pencil, Plus, Search, Star, Ticket, Trash2, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { data, removeEntry, usePhoto } from '../data/store';
+import { actors } from '../lib/cast';
 import { dayOf, longDate, monthNo, monthOf, WEEKDAYS, weekdayOf } from '../lib/dates';
 import { ask, notify } from '../lib/notice';
 import { hours, inMonth, monthLine, onDay } from '../lib/stats';
 import type { Entry } from '../lib/types';
+import { Faces } from './Cast';
 import { Button, Empty, Group, IconButton, Poster, Row, Stars } from './parts';
 import { Sheet, SheetHead } from './Sheet';
-import { openAdd, openEdit, openEntry, openSheet, ui } from './state';
+import { openAdd, openEdit, openEntry, openSheet, ui, useSeen } from './state';
 
 export const movieLine = (e: { movie: Entry['movie'] }) =>
   [e.movie.year, e.movie.runtime && hours(e.movie.runtime), e.movie.genres?.slice(0, 2).join('·')].filter(Boolean).join(' · ');
@@ -15,7 +17,7 @@ export const movieLine = (e: { movie: Entry['movie'] }) =>
 /** Marks a film that is booked and not watched yet. */
 const Booked = ({ entry }: { entry: Entry }) => (ui.use((s) => entry.date > s.today) ? <span className="tag">예매</span> : null);
 
-export const EntryRow = ({ entry, onClick, showMonth }: { entry: Entry; onClick: () => void; showMonth?: boolean }) => (
+export const EntryRow = ({ entry, onClick, showMonth, note }: { entry: Entry; onClick: () => void; showMonth?: boolean; note?: string }) => (
   <button type="button" className="entry-row" onClick={onClick}>
     <Poster movie={entry.movie} entry={entry} />
     <span className="entry-text">
@@ -30,7 +32,7 @@ export const EntryRow = ({ entry, onClick, showMonth }: { entry: Entry; onClick:
           </>
         )}
       </span>
-      {entry.review && <span className="entry-review">{entry.review}</span>}
+      {(note || entry.review) && <span className="entry-review">{note || entry.review}</span>}
     </span>
   </button>
 );
@@ -97,6 +99,7 @@ export function EntryDetail({ entry, onClose, onBack }: { entry: Entry; onClose:
         {entry.seat && <Row label="좌석">{entry.seat}</Row>}
         {movie.director && <Row label="감독">{movie.director}</Row>}
       </Group>
+      <Cast movie={movie} />
       {entry.ticket && (
         <button type="button" className="ticket-thumb" onClick={() => openSheet({ kind: 'ticket', entry })}>
           {ticket ? <img src={ticket} alt="" /> : <Ticket aria-hidden="true" />}
@@ -117,6 +120,19 @@ export function EntryDetail({ entry, onClose, onBack }: { entry: Entry; onClose:
         </IconButton>
       </div>
     </article>
+  );
+}
+
+/** Who acts in a film, and in how many films seen so far. */
+function Cast({ movie }: { movie: Entry['movie'] }) {
+  const seen = useSeen();
+  const met = useMemo(() => new Map(actors(seen).map((m) => [m.actor.id, m.films.length])), [seen]);
+  if (!movie.cast?.length) return null;
+  return (
+    <section className="group">
+      <h3>출연</h3>
+      <Faces people={movie.cast.map((actor) => ({ actor, films: met.get(actor.id) ?? 0 }))} />
+    </section>
   );
 }
 
@@ -182,17 +198,27 @@ export function MonthList() {
 
 const plain = (s: string) => s.toLowerCase().replace(/\s/g, '');
 
-/** Every record, newest first, narrowed by title, place or review. */
+/** "출연 박하늘", when that and nothing in the row itself is why a film was found. */
+function why({ movie, place, review }: Entry, want: string): string | null {
+  const has = (t: string) => plain(t).includes(want);
+  if ([movie.title, movie.original ?? '', place, review].some(has)) return '';
+  const actor = movie.cast?.find((a) => has(a.name));
+  if (actor) return `출연 ${actor.name}`;
+  return movie.director && has(movie.director) ? `감독 ${movie.director}` : null;
+}
+
+/** Every record, newest first, narrowed by title, people, place or review. */
 export function Find({ onClose }: { onClose: () => void }) {
   const [q, setQ] = useState('');
   const entries = data.use((s) => s.entries);
   const groups = useMemo(() => {
     const want = plain(q);
-    const m = new Map<string, Entry[]>();
+    const m = new Map<string, { entry: Entry; note: string }[]>();
     for (const e of [...entries].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt)) {
-      if (want && ![e.movie.title, e.movie.original ?? '', e.place, e.review].some((t) => plain(t).includes(want))) continue;
+      const note = want ? why(e, want) : '';
+      if (note === null) continue;
       const ym = monthOf(e.date);
-      m.set(ym, [...(m.get(ym) ?? []), e]);
+      m.set(ym, [...(m.get(ym) ?? []), { entry: e, note }]);
     }
     return [...m];
   }, [entries, q]);
@@ -201,7 +227,7 @@ export function Find({ onClose }: { onClose: () => void }) {
       <SheetHead title="내 기록 찾기" right={<Button look="plain" onClick={onClose}>닫기</Button>} />
       <label className="search">
         <Search aria-hidden="true" />
-        <input type="search" enterKeyHint="search" placeholder="제목, 본 곳, 한줄평" aria-label="내 기록에서 찾기" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input type="search" enterKeyHint="search" placeholder="제목, 배우, 감독, 본 곳, 한줄평" aria-label="내 기록에서 찾기" value={q} onChange={(e) => setQ(e.target.value)} />
       </label>
       <div className="scroll">
         {groups.map(([ym, list]) => (
@@ -210,8 +236,8 @@ export function Find({ onClose }: { onClose: () => void }) {
               {ym.slice(0, 4)}년 {monthNo(ym)}월
             </h3>
             <div className="group-box">
-              {list.map((e) => (
-                <EntryRow key={e.id} entry={e} onClick={() => openEntry(e)} />
+              {list.map(({ entry, note }) => (
+                <EntryRow key={entry.id} entry={entry} note={note} onClick={() => openEntry(entry)} />
               ))}
             </div>
           </section>

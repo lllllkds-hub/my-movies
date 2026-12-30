@@ -1,3 +1,11 @@
+export interface Actor {
+  /** TMDB's number for the person. */
+  id: number;
+  name: string;
+  /** TMDB path of a portrait. */
+  photo?: string;
+}
+
 export interface Movie {
   tmdbId: number | null;
   title: string;
@@ -7,6 +15,8 @@ export interface Movie {
   runtime?: number;
   genres?: string[];
   director?: string;
+  /** The main cast, the leads first. Missing until TMDB was asked, empty when it knows nobody. */
+  cast?: Actor[];
   /** TMDB path such as "/abc.jpg", or a full/relative URL. */
   poster?: string;
 }

@@ -1,12 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { APP_NAME } from '../config';
 import { saveMany } from '../data/store';
+import type { Met } from '../lib/cast';
 import { longDate, shortDate, WEEKDAYS } from '../lib/dates';
 import { fitGrid } from '../lib/grid';
 import { reel, words, type Recap, type SeatMap } from '../lib/recap';
 import { hours, score } from '../lib/stats';
 import { bright, type Tone } from '../lib/tone';
 import type { Entry } from '../lib/types';
+import { Face } from './Cast';
 import { Button, cx, Poster, Stars } from './parts';
 import { PictureActions, usePicture, type YearPicture } from './Wrap';
 
@@ -506,6 +508,63 @@ export function Genres({ r }: { r: Recap }) {
         </div>
       </div>
     </section>
+  );
+}
+
+/* ---------- Actors ---------- */
+
+/** Everyone met as often as the first, side by side; one alone stands large with the films, and the next ones below. */
+export function Cast({ r }: { r: Recap }) {
+  const [{ films, actor }] = r.cast as [Met];
+  const n = films.length;
+  const tied = r.cast.filter((m) => m.films.length === n);
+  const others = r.cast.slice(1, 5);
+  const alone = tied.length === 1;
+  return (
+    <Page
+      name="cast"
+      text={
+        <>
+          <p>{alone || tied.length < 4 ? '가장 자주 만난 배우' : '여러 번 만난 배우'}</p>
+          {tied.length < 4 ? <Title>{tied.map((m) => m.actor.name).join(', ')}</Title> : <Big to={tied.length} unit="명" />}
+          <p>{alone ? `영화 ${n}편에서 만났어요` : `${n}편씩 만났어요`}</p>
+        </>
+      }
+      art={
+        alone ? (
+          <div className="lead">
+            <div className="lead-top">
+              <Face actor={actor} size="h632" />
+              <div className="lead-films" aria-hidden="true">
+                {films.slice(0, 6).map((e) => (
+                  <Poster key={e.id} movie={e.movie} entry={e} />
+                ))}
+              </div>
+            </div>
+            {others.length > 0 && (
+              <ol className="others">
+                {others.map((m) => (
+                  <li key={m.actor.id}>
+                    <Face actor={m.actor} />
+                    <span>{m.actor.name}</span>
+                    <small>{m.films.length}편</small>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+        ) : (
+          <ol className="tied" style={vars(tied.length === 2 ? { '--cols': 2, '--rows': 1 } : { '--cols': 3, '--rows': tied.length > 3 ? 2 : 1 })}>
+            {tied.slice(0, 6).map((m, i) => (
+              <li key={m.actor.id} style={vars({ '--i': i })}>
+                <Face actor={m.actor} size="h632" />
+                <span>{m.actor.name}</span>
+              </li>
+            ))}
+          </ol>
+        )
+      }
+    />
   );
 }
 

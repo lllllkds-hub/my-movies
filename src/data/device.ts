@@ -1,5 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
-import type { Entry, Settings } from '../lib/types';
+import type { Actor, Entry, Settings } from '../lib/types';
 import type { PhotoWrites, Repo, Snapshot } from './repo';
 
 interface Schema extends DBSchema {
@@ -48,6 +48,16 @@ export class DeviceRepo implements Repo {
     const tx = (await db()).transaction(['entries', 'photos'], 'readwrite');
     for (const e of entries) void tx.objectStore('entries').put(e);
     for (const [id, p] of ready) void (p ? tx.objectStore('photos').put(p, id) : tx.objectStore('photos').delete(id));
+    await tx.done;
+    await this.refresh();
+  }
+
+  async addCasts(casts: { id: string; cast: Actor[] }[]) {
+    const tx = (await db()).transaction('entries', 'readwrite');
+    for (const { id, cast } of casts) {
+      const e = await tx.store.get(id);
+      if (e) void tx.store.put({ ...e, movie: { ...e.movie, cast } });
+    }
     await tx.done;
     await this.refresh();
   }

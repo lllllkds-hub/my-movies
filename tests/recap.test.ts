@@ -3,14 +3,15 @@ import { makeBackup, readBackup } from '../src/lib/backup';
 import { seatsOf, venue } from '../src/lib/places';
 import { audience, recap, reel, rewatched, seatMap, words, yearBefore } from '../src/lib/recap';
 import { deep, ground, hex, oklab, toneOf } from '../src/lib/tone';
-import type { Entry } from '../src/lib/types';
+import { actors, regulars, withActor } from '../src/lib/cast';
+import type { Actor, Entry } from '../src/lib/types';
 
 let n = 0;
-type Film = Partial<Omit<Entry, 'movie'>> & { title?: string; runtime?: number; genres?: string[]; director?: string; tmdbId?: number };
-const film = (date: string, { title, runtime, genres, director, tmdbId, ...o }: Film = {}): Entry => ({
+type Film = Partial<Omit<Entry, 'movie'>> & { title?: string; runtime?: number; genres?: string[]; director?: string; tmdbId?: number; cast?: Actor[] };
+const film = (date: string, { title, runtime, genres, director, tmdbId, cast, ...o }: Film = {}): Entry => ({
   id: `e${++n}`,
   date,
-  movie: { tmdbId: tmdbId ?? null, title: title ?? `영화 ${n}`, ...(runtime && { runtime }), ...(genres && { genres }), ...(director && { director }) },
+  movie: { tmdbId: tmdbId ?? null, title: title ?? `영화 ${n}`, ...(runtime && { runtime }), ...(genres && { genres }), ...(director && { director }), ...(cast && { cast }) },
   rating: 0,
   review: '',
   place: '',
@@ -160,5 +161,36 @@ describe('포스터 색', () => {
     expect(l).toBeCloseTo(0.6, 2);
     expect(Math.hypot(a, b)).toBeCloseTo(0.1, 2);
     expect((Math.atan2(b, a) * 180) / Math.PI + 360).toBeCloseTo(250, 0);
+  });
+});
+
+describe('배우 기록', () => {
+  const [a, b, c]: [Actor, Actor, Actor] = [{ id: 1, name: '가' }, { id: 2, name: '나', photo: '/b.jpg' }, { id: 3, name: '다' }];
+  const list = [
+    film('2026-01-01', { tmdbId: 10, cast: [a, b] }),
+    film('2026-02-01', { tmdbId: 11, cast: [b, a, c] }),
+    film('2026-02-09', { tmdbId: 11, cast: [b, a, c] }),
+    film('2026-03-01', { tmdbId: 12, cast: [{ id: 2, name: '나' }] }),
+    film('2026-04-01', { tmdbId: 13, cast: [] }),
+    film('2026-05-01'),
+  ];
+
+  it('같은 영화를 두 번 봐도 한 편으로 세고, 편수가 같으면 주연이 앞에 온다', () => {
+    expect(actors(list).map((m) => [m.actor.name, m.films.length])).toEqual([['나', 3], ['가', 2], ['다', 1]]);
+    expect(actors(list)[0]!.actor.photo).toBe('/b.jpg');
+    expect(actors([list[0]!, film('2026-06-01', { tmdbId: 14, cast: [a, b] })]).map((m) => m.actor.name)).toEqual(['가', '나']);
+  });
+  it('리캡에는 두 편 넘게 만난 배우만 나온다', () => {
+    expect(recap(list, 2026, '2026-12-30').cast.map((m) => m.actor.name)).toEqual(['나', '가']);
+    expect(regulars(list.slice(3))).toEqual([]);
+  });
+  it('배우가 나온 기록은 다시 본 것까지 모두 찾는다', () => {
+    expect(withActor(list, 3).map((e) => e.date)).toEqual(['2026-02-01', '2026-02-09']);
+  });
+  it('백업에 배우가 남고, 이상한 배우는 빠진다', async () => {
+    const back = readBackup(await (await makeBackup(list.slice(0, 1), async () => null)).text());
+    expect(back.entries[0]!.movie.cast).toEqual([a, b]);
+    const odd = { ...list[0]!, movie: { ...list[0]!.movie, cast: [{ id: 'x', name: '가' }, null, { id: 5, name: '라', photo: 'https://example.com/spy.png' }] } };
+    expect(readBackup(JSON.stringify({ app: 'my-movies', version: 1, entries: [odd] })).entries[0]!.movie.cast).toEqual([{ id: 5, name: '라' }]);
   });
 });

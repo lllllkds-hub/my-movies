@@ -4,7 +4,7 @@
  */
 import type { PhotoWrites, Repo, Snapshot } from '../data/repo';
 import type { Hit } from '../lib/tmdb';
-import type { Entry, Movie, Settings } from '../lib/types';
+import type { Actor, Entry, Movie, Settings } from '../lib/types';
 
 const files = import.meta.glob<string>('./posters/*.webp', { eager: true, query: '?url', import: 'default' });
 const art = (name: string) => files[`./posters/${name}.webp`];
@@ -24,8 +24,13 @@ const FILMS: Film[] = [
   ['stairs', '비밀의 계단', 118, '미스터리 스릴러'], ['lighthouse', '등대지기', 103, '드라마'], ['table', '수요일의 식탁', 96, '드라마 가족'],
 ];
 
+/** Invented people, a few of them in many of the films. */
+const ACTORS: Actor[] = ['한서람', '도이경', '윤가온', '백이든', '노아람', '민하루', '주단비', '오로운', '채이솔', '강새벽', '문겨울', '유해솔', '남우림', '서리온']
+  .map((name, i) => ({ id: 8_000_000 + i, name }));
+const castOf = (i: number) => [...new Set([(i * i) % 5, (i * 3 + 5) % 14, (i * 5 + 2) % 14, (i * 7 + 9) % 14])].map((n) => ACTORS[n]!);
+
 const movies: Movie[] = FILMS.map(([pic, title, runtime, genres, year = 2026], i) => ({
-  tmdbId: 9_000_000 + i, title, runtime, year, genres: genres.split(' '), poster: art(pic)!,
+  tmdbId: 9_000_000 + i, title, runtime, year, genres: genres.split(' '), cast: castOf(i), poster: art(pic)!,
 }));
 const film = (title: string) => movies.find((m) => m.title === title)!;
 
@@ -98,6 +103,7 @@ export class SampleRepo implements Repo {
     const ids = new Set(list.map((e) => e.id));
     this.set({ entries: [...this.data.entries.filter((e) => !ids.has(e.id)), ...list] });
   }
+  async addCasts() {}
   async remove(e: Entry) {
     this.set({ entries: this.data.entries.filter((x) => x.id !== e.id) });
   }

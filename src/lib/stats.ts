@@ -1,5 +1,5 @@
 import { monthOf, weekdayOf, yearOf } from './dates';
-import type { Entry } from './types';
+import type { Entry, Movie } from './types';
 
 export interface Ranked { name: string; count: number }
 
@@ -19,6 +19,9 @@ export interface Summary {
 }
 
 const byDate = (a: Entry, b: Entry) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt;
+
+/** The same for every record of one film. */
+export const filmKey = (m: Movie) => m.tmdbId ?? m.title;
 
 /** Counts equal names, the most frequent first. */
 export const rank = (names: string[]): Ranked[] => {

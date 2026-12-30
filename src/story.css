@@ -655,6 +655,83 @@
   }
 }
 
+/* Actors: the one met most, large and with the films, or all those met as often. */
+.lead {
+  --tall: min(69cqw, 60cqh);
+  display: grid;
+  gap: 22px;
+}
+.lead-top {
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+}
+.lead-top .face {
+  flex: none;
+  width: calc(var(--tall) * 2 / 3);
+  aspect-ratio: 2 / 3;
+  border-radius: 18px;
+  object-position: 50% 0;
+  animation: pop 0.7s var(--ease) both 0.15s;
+}
+.lead-films {
+  /* Three rows of posters are as tall as the portrait. */
+  --w: calc((var(--tall) - 16px) / 4.5);
+  display: grid;
+  grid-template-columns: repeat(2, var(--w));
+  gap: 8px;
+}
+.lead-films .poster {
+  border-radius: 6px;
+  animation: rise 0.6s var(--ease) both 0.3s;
+}
+.others,
+.tied {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.others {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+:is(.others, .tied) li {
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.others .face {
+  width: min(100%, 64px, 17cqh);
+  margin-bottom: 6px;
+}
+.others small {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--soft);
+}
+.tied {
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  gap: 14px;
+}
+.tied li {
+  animation: rise 0.6s var(--ease) both;
+  animation-delay: calc(0.15s + var(--i) * 0.08s);
+}
+.tied .face {
+  width: min(100%, (100cqh / var(--rows) - 58px) * 2 / 3);
+  aspect-ratio: 2 / 3;
+  margin-bottom: 8px;
+  border-radius: 14px;
+  object-position: 50% 0;
+}
+
 /* Reviews as a chat. */
 .p-words .slide-text {
   --big: 84px;

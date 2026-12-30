@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { FIREBASE } from '../config';
 import { createStore } from '../lib/create-store';
 import { ask, notify } from '../lib/notice';
-import { photoId, type Entry, type PhotoEdits, type PhotoKind, type Settings } from '../lib/types';
+import { photoId, type Actor, type Entry, type PhotoEdits, type PhotoKind, type Settings } from '../lib/types';
 import { DeviceRepo } from './device';
 import { mergeInto, type PhotoWrites, type Repo } from './repo';
 
@@ -132,16 +132,28 @@ export async function signOut() {
   location.reload();
 }
 
+/** A form opened before the cast was known, or a film recorded once more, takes it from the records. */
+function withCast(e: Entry): Entry {
+  const { tmdbId, cast } = e.movie;
+  if (!tmdbId || cast) return e;
+  const known = data.get().entries.find((o) => o.movie.tmdbId === tmdbId && o.movie.cast)?.movie.cast;
+  return known ? { ...e, movie: { ...e.movie, cast: known } } : e;
+}
+
+/** Writes who acts in each film, by its TMDB number, to the records of that film. */
+export const addCasts = (casts: Map<number, Actor[]>) =>
+  repo.addCasts(data.get().entries.flatMap(({ id, movie }) => (casts.has(movie.tmdbId!) && !movie.cast ? [{ id, cast: casts.get(movie.tmdbId!)! }] : [])));
+
 export async function saveEntry(entry: Entry, edits: PhotoEdits = {}) {
   const photos: PhotoWrites = {};
   for (const kind of ['ticket', 'cover'] as const) {
     const edit = edits[kind];
     if (edit !== undefined) photos[photoId(entry.id, kind)] = edit;
   }
-  await repo.save([entry], photos);
+  await repo.save([withCast(entry)], photos);
 }
 
-export const saveMany = (entries: Entry[], photos?: PhotoWrites) => repo.save(entries, photos);
+export const saveMany = (entries: Entry[], photos?: PhotoWrites) => repo.save(entries.map(withCast), photos);
 export const removeEntry = (e: Entry) => repo.remove(e);
 export const saveSettings = (s: Settings) => repo.saveSettings(s);
 export const readPhoto = (id: string) => repo.photo(id);

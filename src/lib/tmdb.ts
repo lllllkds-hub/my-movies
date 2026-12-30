@@ -1,5 +1,5 @@
 import { addDays } from './dates';
-import type { Movie } from './types';
+import type { Actor, Movie } from './types';
 
 const API = 'https://api.themoviedb.org/3';
 
@@ -36,6 +36,12 @@ interface RawDetails extends RawMovie {
   runtime: number | null;
   genres: { name: string }[];
   credits?: { crew: { job: string; name: string }[] };
+}
+
+interface RawActor {
+  id: number;
+  name: string;
+  profile_path: string | null;
 }
 
 interface RawPoster {
@@ -146,8 +152,45 @@ const directors = (m: RawDetails) => {
   return names.length ? { director: names.join(', ') } : {};
 };
 
+/**
+ * The Korean name among a person's other names. TMDB gives it by itself only for those who have a Korean page.
+ * "Steven Yeun" is also "연상엽", but known as "스티븐 연": the one with as many words comes first.
+ */
+export function koreanName(name: string, others: string[]): string {
+  const words = (s: string) => s.trim().split(/\s+/).length;
+  const korean = others.map((s) => s.trim()).filter((s) => /^[가-힣][가-힣\s·.-]*$/.test(s));
+  return korean.find((s) => words(s) === words(name)) ?? korean[0] ?? name;
+}
+
+/** Who acts in these films. `names` keeps the names found so far, by person, and gains the new ones. */
+export async function movieCast(films: number[], key: string, names: Map<number, string>, atOnce: number): Promise<Map<number, Actor[]>> {
+  /** A film or person that TMDB took out must not hold up the others. */
+  const orNothing = (e: unknown) => {
+    if (e instanceof TmdbError && e.problem === 'other') return null;
+    throw e;
+  };
+  const casts = await Promise.all(films.map((id) => get<{ cast: RawActor[] }>(`/movie/${id}/credits`, {}, key).catch(orNothing)));
+  // Someone with two parts is listed twice.
+  const main = casts.map((c) => c && [...new Map(c.cast.map((a) => [a.id, a])).values()].slice(0, 10));
+  for (const a of main.flat()) if (a && /[가-힣]/.test(a.name)) names.set(a.id, a.name);
+  const foreign = [...new Map(main.flatMap((c) => c ?? []).filter((a) => !names.has(a.id)).map((a) => [a.id, a])).values()];
+  for (let i = 0; i < foreign.length; i += atOnce) {
+    await Promise.all(
+      foreign.slice(i, i + atOnce).map(async (a) => {
+        const p = await get<{ also_known_as?: string[] }>(`/person/${a.id}`, {}, key).catch(orNothing);
+        names.set(a.id, koreanName(a.name, p?.also_known_as ?? []));
+      }),
+    );
+  }
+  return new Map(
+    films.flatMap((id, i) =>
+      main[i] ? [[id, main[i].map((a) => ({ id: a.id, name: names.get(a.id)!, ...(a.profile_path && { photo: a.profile_path }) }))] as const] : [],
+    ),
+  );
+}
+
 export const checkKey = (key: string) => get('/configuration', {}, key).then(() => true);
 
 /** TMDB gives bare file names ("/abc.jpg"); anything else is already an address. */
-export const posterUrl = (path: string | undefined | null, size: 'w342' | 'w500' = 'w342') =>
+export const posterUrl = (path: string | undefined | null, size: 'w185' | 'w342' | 'w500' | 'h632' = 'w342') =>
   !path ? null : /^\/[\w-]+\.\w+$/.test(path) ? `https://image.tmdb.org/t/p/${size}${path}` : path;

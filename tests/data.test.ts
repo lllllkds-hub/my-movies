@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DeviceRepo } from '../src/data/device';
 import { mergeInto, type Snapshot } from '../src/data/repo';
 import { makeBackup, readBackup } from '../src/lib/backup';
-import { moviePosters, posterUrl, respell } from '../src/lib/tmdb';
+import { movieCast, moviePosters, posterUrl, respell } from '../src/lib/tmdb';
 import type { Entry } from '../src/lib/types';
 
 const entry = (id: string, o: Partial<Entry> = {}): Entry => ({
@@ -124,5 +124,40 @@ describe('영화 검색', () => {
     expect(await moviePosters(843, 'k')).toEqual(['/ko1.jpg', '/ko2.jpg', '/plain.jpg', '/en.jpg', '/zh.jpg']);
     expect(asked).toEqual(['https://api.themoviedb.org/3/movie/843/images?api_key=k']);
     vi.unstubAllGlobals();
+  });
+});
+
+describe('출연 배우 받아 오기', () => {
+  it('한글 이름이 없는 배우만 다시 물어 한글 이름으로 바꾼다', async () => {
+    const asked: string[] = [];
+    const people: Record<string, unknown> = {
+      '/movie/1/credits': { cast: [{ id: 7, name: '박하늘', profile_path: '/p.jpg' }, { id: 8, name: 'Ann Lee', profile_path: null }, { id: 7, name: '박하늘', profile_path: '/p.jpg' }] },
+      '/movie/2/credits': { cast: [{ id: 8, name: 'Ann Lee', profile_path: null }, { id: 9, name: 'Bo', profile_path: null }] },
+      '/person/8': { also_known_as: ['Анн Ли', '이안나', '앤 리'] },
+      '/person/9': { also_known_as: [] },
+    };
+    vi.stubGlobal('fetch', async (url: URL) => {
+      const path = url.pathname.replace('/3', '');
+      asked.push(path);
+      return people[path] ? new Response(JSON.stringify(people[path])) : new Response('', { status: 404 });
+    });
+    const names = new Map<number, string>();
+    const casts = await movieCast([1, 2, 3], 'k', names, 8);
+    expect([...casts]).toEqual([
+      [1, [{ id: 7, name: '박하늘', photo: '/p.jpg' }, { id: 8, name: '앤 리' }]],
+      [2, [{ id: 8, name: '앤 리' }, { id: 9, name: 'Bo' }]],
+    ]);
+    expect(asked.filter((p) => p.startsWith('/person')).sort()).toEqual(['/person/8', '/person/9']);
+    await movieCast([2], 'k', names, 8);
+    expect(asked.filter((p) => p.startsWith('/person'))).toHaveLength(2);
+    vi.unstubAllGlobals();
+  });
+  it('배우만 채우고 그 사이 바뀐 내용이나 지운 기록은 건드리지 않는다', async () => {
+    const repo = new DeviceRepo();
+    await repo.save([entry('cast1', { review: '그대로' })]);
+    await repo.addCasts([{ id: 'cast1', cast: [{ id: 7, name: '박하늘' }] }, { id: 'gone', cast: [] }]);
+    const { entries } = await repo.read();
+    expect(entries.find((e) => e.id === 'cast1')).toMatchObject({ review: '그대로', updatedAt: entry('cast1').updatedAt, movie: { cast: [{ id: 7, name: '박하늘' }] } });
+    expect(entries.some((e) => e.id === 'gone')).toBe(false);
   });
 });

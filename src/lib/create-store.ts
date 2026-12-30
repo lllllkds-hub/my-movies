@@ -14,6 +14,8 @@ export function createStore<T extends object>(initial: T) {
       state = { ...state, ...change };
       for (const f of subs) f();
     },
+    /** Calls `f` after every change. */
+    follow: subscribe,
     /** `pick` must return a value that stays the same object until it really changes. */
     use: <R>(pick: (s: T) => R): R => useSyncExternalStore(subscribe, () => pick(state)),
   };

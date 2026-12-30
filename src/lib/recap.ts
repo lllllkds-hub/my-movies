@@ -1,6 +1,7 @@
+import { regulars, type Met } from './cast';
 import { monthNo, weekdayOf, WEEKDAYS, yearOf } from './dates';
 import { seatsOf, venue, type Venue } from './places';
-import { counts, inYear, peaks, rank, summarize, type Ranked, type Summary } from './stats';
+import { counts, filmKey, inYear, peaks, rank, summarize, type Ranked, type Summary } from './stats';
 import type { Entry, Movie } from './types';
 
 /** One turn of the reel is a whole day of watching. */
@@ -72,12 +73,10 @@ export function seatMap(list: Entry[]): SeatMap | null {
   };
 }
 
-const key = (m: Movie) => m.tmdbId ?? m.title;
-
 /** Films watched more than once, most often first. */
 export function rewatched(list: Entry[]): { movie: Movie; times: number }[] {
   const m = new Map<string | number, { movie: Movie; times: number }>();
-  for (const { movie } of list) m.set(key(movie), { movie, times: (m.get(key(movie))?.times ?? 0) + 1 });
+  for (const { movie } of list) m.set(filmKey(movie), { movie, times: (m.get(filmKey(movie))?.times ?? 0) + 1 });
   return [...m.values()].filter((f) => f.times > 1).sort((a, b) => b.times - a.times);
 }
 
@@ -136,6 +135,8 @@ export interface Recap {
   venues: Record<Venue, number>;
   seats: SeatMap | null;
   director: Ranked | null;
+  /** The actors met in more than one film. */
+  cast: Met[];
   reviews: number;
   /** Films per rating, 0.5 first and 5 last. */
   ratings: number[];
@@ -153,13 +154,13 @@ export function recap(all: Entry[], year: number, today: string): Recap {
   const now = yearOf(today) === year;
   const highest = sum.best.filter((e) => e.rating === sum.best[0]!.rating);
   const chosen = highest.find((e) => e.pick);
-  const top = highest.filter((e) => (chosen && key(e.movie) === key(chosen.movie) ? e === chosen : e === highest.find((o) => key(o.movie) === key(e.movie))));
+  const top = highest.filter((e) => (chosen && filmKey(e.movie) === filmKey(chosen.movie) ? e === chosen : e === highest.find((o) => filmKey(o.movie) === filmKey(e.movie))));
   const perDay = new Map<string, number>();
   for (const e of list) perDay.set(e.date, (perDay.get(e.date) ?? 0) + 1);
   const most = Math.max(0, ...perDay.values());
   const timed = list.filter((e) => e.movie.runtime);
   // A film seen twice is still one film by its director.
-  const films = new Map(list.map((e) => [key(e.movie), e.movie]));
+  const films = new Map(list.map((e) => [filmKey(e.movie), e.movie]));
   const director = rank([...films.values()].flatMap((m) => m.director?.split(', ') ?? []))[0];
   const seen = (v: Venue) => list.filter((e) => venue(e) === v).length;
   return {
@@ -180,6 +181,7 @@ export function recap(all: Entry[], year: number, today: string): Recap {
     venues: { cinema: seen('cinema'), ott: seen('ott'), home: seen('home') },
     seats: seatMap(list),
     director: director && director.count > 1 ? director : null,
+    cast: regulars(list),
     reviews: list.filter((e) => e.review.trim()).length,
     ratings: Array.from({ length: 10 }, (_, i) => list.filter((e) => e.rating === (i + 1) / 2).length),
     top,

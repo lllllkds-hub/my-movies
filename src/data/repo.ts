@@ -1,4 +1,4 @@
-import type { Entry, Settings } from '../lib/types';
+import type { Actor, Entry, Settings } from '../lib/types';
 
 export interface Snapshot {
   entries: Entry[];
@@ -13,6 +13,8 @@ export interface Repo {
   /** Reports the full data now and after every change; returns a stop function. */
   watch(onData: (s: Snapshot) => void, onError: (e: unknown) => void): () => void;
   save(entries: Entry[], photos?: PhotoWrites): Promise<void>;
+  /** Adds the cast to films already recorded and touches nothing else: not a change made meanwhile, nor a record deleted elsewhere. */
+  addCasts(casts: { id: string; cast: Actor[] }[]): Promise<void>;
   remove(entry: Entry): Promise<void>;
   photo(id: string): Promise<Blob | null>;
   saveSettings(s: Settings): Promise<void>;

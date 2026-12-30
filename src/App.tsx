@@ -5,6 +5,7 @@ import { data, signIn } from './data/store';
 import { addMonths, monthNo, monthOf, today as todayNow, yearOf } from './lib/dates';
 import { inMonth, monthLine, years } from './lib/stats';
 import { Calendar, turnMonth } from './ui/Calendar';
+import { ActorFilms } from './ui/Cast';
 import { Edit, type Guard } from './ui/Edit';
 import { CalendarIcon, ChartIcon, WrapIcon } from './ui/icons';
 import { Button, cx, IconButton, useWide, YearTitle } from './ui/parts';
@@ -168,6 +169,7 @@ const SHEETS: Record<string, { label: string; size: 'fit' | 'tall' }> = {
   find: { label: '내 기록 찾기', size: 'tall' },
   settings: { label: '설정', size: 'tall' },
   image: { label: '결산 이미지', size: 'tall' },
+  actor: { label: '배우 기록', size: 'tall' },
 };
 
 function SheetFor({ item }: { item: OpenSheet }) {
@@ -188,6 +190,7 @@ function SheetFor({ item }: { item: OpenSheet }) {
       {spec.kind === 'months' && <MonthPicker onClose={done} />}
       {spec.kind === 'find' && <Find onClose={done} />}
       {spec.kind === 'settings' && <Settings onClose={done} />}
+      {spec.kind === 'actor' && <ActorFilms actor={spec.actor} onClose={done} />}
       {spec.kind === 'image' && <PictureSheet ym={spec.ym} onClose={done} />}
     </Sheet>
   );

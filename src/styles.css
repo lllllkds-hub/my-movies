@@ -1205,6 +1205,87 @@ li + li > .entry-row::before,
   height: 20px;
   color: var(--off);
 }
+/* ---------- Actors ---------- */
+
+.face {
+  display: block;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: rgb(118 118 128 / 0.16);
+  object-fit: cover;
+  /* Portraits are upright, with the face in the upper half. */
+  object-position: 50% 18%;
+}
+.face.blank {
+  container-type: inline-size;
+  display: grid;
+  place-items: center;
+  background: hsl(var(--hue) 22% 46%);
+  color: #fff;
+}
+.face.blank span {
+  font-size: 40cqw;
+  font-weight: 600;
+  line-height: 1;
+}
+.faces {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.faces button {
+  flex: 0 0 76px;
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  padding: 4px 2px;
+  border-radius: 14px;
+  font-size: 13px;
+  line-height: 1.25;
+  text-align: center;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.faces button:active {
+  background: rgb(118 118 128 / 0.16);
+}
+.faces .face {
+  width: 60px;
+  margin-bottom: 6px;
+}
+.faces small {
+  margin-top: 1px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--red);
+}
+.cast-card .faces {
+  margin: 14px -20px 0;
+  padding-inline: 12px;
+}
+.wide .cast-card {
+  grid-column: 1 / -1;
+}
+.actor-top {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+}
+.actor-top .face {
+  width: 112px;
+  margin-bottom: 12px;
+}
+.actor-top h3 {
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.actor-top p {
+  margin-top: 2px;
+  color: var(--ink-2);
+}
+
 .detail-actions {
   display: flex;
   align-items: center;

@@ -6,7 +6,7 @@ import { monthOf, today, yearOf } from '../lib/dates';
 import { notify } from '../lib/notice';
 import { takeShared } from '../lib/shared';
 import { onDay } from '../lib/stats';
-import type { Entry, Movie, PhotoEdits } from '../lib/types';
+import type { Actor, Entry, Movie, PhotoEdits } from '../lib/types';
 
 export type Tab = 'calendar' | 'stats' | 'wrap';
 
@@ -31,7 +31,8 @@ export type SheetSpec =
   | { kind: 'settings' }
   | { kind: 'image'; ym: string }
   | { kind: 'story'; year: number }
-  | { kind: 'ticket'; entry: Entry };
+  | { kind: 'ticket'; entry: Entry }
+  | { kind: 'actor'; actor: Actor };
 
 export interface OpenSheet {
   key: number;

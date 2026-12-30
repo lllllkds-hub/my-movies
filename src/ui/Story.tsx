@@ -3,12 +3,13 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import '../story.css';
 import { posterImage, useTones } from '../images/load';
 import { recap, type Recap } from '../lib/recap';
+import { posterUrl } from '../lib/tmdb';
 import { deep, ground, type Tone } from '../lib/tone';
 import type { Entry } from '../lib/types';
 import { cx, IconButton } from './parts';
 import { Sheet } from './Sheet';
 import {
-  Best, Choose, choose, Count, Credits, First, Genres, Last, Months, Opening, Places, Ratings, Seats, Time, Week, Words,
+  Best, Cast, Choose, choose, Count, Credits, First, Genres, Last, Months, Opening, Places, Ratings, Seats, Time, Week, Words,
 } from './slides';
 import { ui, useSeen } from './state';
 
@@ -45,6 +46,7 @@ function slides(r: Recap, tone: (e: Entry) => Tone, onPick: (e: Entry | null) =>
     many && r.sum.places.length > 0 && { name: 'places', ground: GREY, look: 'light', node: <Places r={r} /> },
     r.seats && r.seats.films > 2 && { name: 'seat', ground: BLACK, look: 'dark', node: <Seats r={r} map={r.seats} /> },
     many && !!genre && { name: 'genres', ...inTone(loved), node: <Genres r={r} /> },
+    many && r.cast.length > 0 && { name: 'cast', ground: BLACK, look: 'dark', node: <Cast r={r} /> },
     r.reviews > 1 && { name: 'words', ground: '#ffffff', look: 'light', node: <Words r={r} /> },
     r.sum.rated > 2 && { name: 'ratings', ground: GREY, look: 'light', node: <Ratings r={r} /> },
     r.best
@@ -86,6 +88,7 @@ export function Story({ year, open, onClose, onGone }: { year: number; open: boo
   useBarColour(page.ground, open);
   // The pages with one large poster should not begin with an empty one.
   useEffect(() => {
+    for (const m of r.cast.slice(0, 6)) new Image().src = posterUrl(m.actor.photo, 'h632') ?? '';
     for (const e of [r.list[0]!, ...r.top.slice(0, 12)]) void posterImage(e, 'w500');
   }, [r]);
   // On the window, because the button that had the focus may be gone after a film is chosen.
