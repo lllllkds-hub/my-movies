@@ -104,8 +104,12 @@ export function openDay(day: string) {
   else openAdd(day);
 }
 
-/** Shows one record, with the calendar behind it on its month. */
-export const openEntry = (e: Entry) => ui.set({ tab: 'calendar', month: monthOf(e.date), sel: { day: e.date, id: e.id } });
+/** Shows one record, with the calendar behind it on its month. One that is open on another page is exchanged where it is. */
+export function openEntry(e: Entry) {
+  const { tab, sel } = ui.get();
+  const there = sel && tab !== 'calendar';
+  ui.set({ sel: { day: e.date, id: e.id }, ...(!there && { tab: 'calendar', month: monthOf(e.date) }) });
+}
 
 const DRAFTS = 'draft';
 type Drafts = Record<number, Draft>;

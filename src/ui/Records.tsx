@@ -9,7 +9,8 @@ import { ask, notify } from '../lib/notice';
 import { hours, inMonth, monthLine, onDay } from '../lib/stats';
 import type { Entry } from '../lib/types';
 import { Faces } from './Cast';
-import { Button, Empty, Group, IconButton, Poster, Row, Stars } from './parts';
+import { DirectorRows } from './Directors';
+import { Button, Empty, Group, IconButton, Poster, Row, Stars, useWide } from './parts';
 import { Sheet, SheetHead } from './Sheet';
 import { openAdd, openEdit, openEntry, openSheet, ui, useSeen } from './state';
 
@@ -42,7 +43,6 @@ export const EntryRow = ({ entry, onClick, showMonth, note }: { entry: Entry; on
 export function EntryDetail({ entry, onClose, onBack }: { entry: Entry; onClose: () => void; onBack?: () => void }) {
   const ticket = usePhoto(entry, 'ticket');
   const { movie } = entry;
-  const director = directorNames(movie, directors.use((s) => s.of)).join(', ');
   const ahead = ui.use((s) => entry.date > s.today);
   const remove = async () => {
     const ok = await ask({
@@ -100,7 +100,7 @@ export function EntryDetail({ entry, onClose, onBack }: { entry: Entry; onClose:
         <Row label={ahead ? '볼 날' : '본 날'}>{longDate(entry.date)}</Row>
         {entry.place && <Row label={ahead ? '볼 곳' : '본 곳'}>{entry.place}</Row>}
         {entry.seat && <Row label="좌석">{entry.seat}</Row>}
-        {director && <Row label="감독">{director}</Row>}
+        <DirectorRows movie={movie} />
       </Group>
       <Cast movie={movie} />
       {entry.ticket && (
@@ -216,6 +216,12 @@ export function Find({ onClose }: { onClose: () => void }) {
   const [q, setQ] = useState('');
   const entries = data.use((s) => s.entries);
   const by = directors.use((s) => s.of);
+  const wide = useWide();
+  const open = (e: Entry) => {
+    // Beside the wide calendar the record would lie behind this sheet.
+    if (wide) onClose();
+    openEntry(e);
+  };
   const groups = useMemo(() => {
     const want = plain(q);
     const m = new Map<string, { entry: Entry; note: string }[]>();
@@ -242,7 +248,7 @@ export function Find({ onClose }: { onClose: () => void }) {
             </h3>
             <div className="group-box">
               {list.map(({ entry, note }) => (
-                <EntryRow key={entry.id} entry={entry} note={note} onClick={() => openEntry(entry)} />
+                <EntryRow key={entry.id} entry={entry} note={note} onClick={() => open(entry)} />
               ))}
             </div>
           </section>

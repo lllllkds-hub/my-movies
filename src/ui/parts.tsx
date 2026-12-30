@@ -159,7 +159,7 @@ export const Row = ({ label, children, className }: { label: string; children: R
 );
 
 /** A row that leads somewhere. */
-export const LinkRow = ({ label, value, onClick }: { label: string; value?: string; onClick: () => void }) => (
+export const LinkRow = ({ label, value, onClick }: { label: string; value?: ReactNode; onClick: () => void }) => (
   <button type="button" className="row link" onClick={onClick}>
     <span className="row-label">{label}</span>
     {value && <span className="row-value">{value}</span>}

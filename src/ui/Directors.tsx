@@ -2,14 +2,14 @@ import { useMemo, useState } from 'react';
 import { directors } from '../data/people';
 import { data } from '../data/store';
 import { createStore } from '../lib/create-store';
-import { byStars, directed } from '../lib/directors';
+import { byStars, directed, directorNames } from '../lib/directors';
 import { inYear, score } from '../lib/stats';
 import { starsGiven } from '../lib/suggest';
-import type { Actor } from '../lib/types';
+import type { Actor, Entry, Movie } from '../lib/types';
 import { Face, Faces, mostMet } from './Cast';
-import { LinkRow, Poster, Segments, Stars } from './parts';
+import { LinkRow, Poster, Row, Segments, Stars } from './parts';
 import { Close, SheetHead } from './Sheet';
-import { openSheet, ui, useSeen } from './state';
+import { openEntry, openSheet, ui, useSeen } from './state';
 
 /** Whether the card counts every film seen so far, or those of the year on the page. It stays that way from year to year. */
 const card = createStore({ whole: true });
@@ -122,6 +122,30 @@ export function DirectorList({ onClose }: { onClose: () => void }) {
   );
 }
 
+/** A film by more people than this names them in one line. */
+const A_FEW = 3;
+
+/** Who directed a recorded film. A tap opens the films I have seen by that director. */
+export function DirectorRows({ movie }: { movie: Movie }) {
+  const seen = useSeen();
+  const marks = data.use((s) => s.marks);
+  const of = directors.use((s) => s.of);
+  const met = useMemo(() => {
+    const films = new Map<number, number>();
+    for (const id of starsGiven(seen, marks ?? {}).keys()) for (const d of of.get(id) ?? []) films.set(d.id, (films.get(d.id) ?? 0) + 1);
+    return films;
+  }, [seen, marks, of]);
+  const people = of.get(movie.tmdbId ?? 0) ?? [];
+  const names = directorNames(movie, of);
+  if (!people.length || people.length > A_FEW) return names.length > 0 && <Row label="감독">{names.join(', ')}</Row>;
+  return people.map((d) => {
+    const films = met.get(d.id) ?? 0;
+    // The first film of a director is booked and not seen yet: there is nothing to open.
+    if (!films) return <Row key={d.id} label="감독">{d.name}</Row>;
+    return <LinkRow key={d.id} label="감독" value={films > 1 ? <>{d.name} <small>{films}편</small></> : d.name} onClick={() => open(d)} />;
+  });
+}
+
 /** The films of one director that I have seen, the best first. */
 export function DirectorFilms({ director, onClose }: { director: Actor; onClose: () => void }) {
   const { all } = useDirected();
@@ -130,6 +154,11 @@ export function DirectorFilms({ director, onClose }: { director: Actor; onClose:
   const { films = [], average = 0 } = all.find((d) => d.director.id === director.id) ?? {};
   /** The newest record of each film that has one. */
   const recorded = useMemo(() => new Map([...seen].sort((a, b) => a.date.localeCompare(b.date)).map((e) => [e.movie.tmdbId, e])), [seen]);
+  const show = (e: Entry) => {
+    // A record that lies under this sheet is exchanged, so the sheet has to go. Without one, the record opens above and leads back here.
+    if (ui.get().sel) (onClose(), openEntry(e));
+    else ui.set({ sel: { day: e.date, id: e.id } });
+  };
   return (
     <>
       <SheetHead title="감독 기록" right={<Close onClose={onClose} />} />
@@ -147,8 +176,7 @@ export function DirectorFilms({ director, onClose }: { director: Actor; onClose:
               <button
                 key={movie.tmdbId}
                 type="button"
-                // The record opens above this sheet, which is there again afterwards.
-                onClick={() => (entry ? ui.set({ sel: { day: entry.date, id: entry.id } }) : openSheet({ kind: 'film', film: { movie, vote, votes } }))}
+                onClick={() => (entry ? show(entry) : openSheet({ kind: 'film', film: { movie, vote, votes } }))}
               >
                 <Poster movie={movie} {...(entry && { entry })} lazy />
                 <span>{movie.title}</span>

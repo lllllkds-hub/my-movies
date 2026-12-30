@@ -1220,6 +1220,11 @@ li + li > .entry-row::before,
 .detail .row-value {
   color: var(--ink);
 }
+.detail .row-value small {
+  margin-left: 2px;
+  font-size: 15px;
+  color: var(--ink-2);
+}
 .ticket-thumb {
   display: flex;
   align-items: center;
