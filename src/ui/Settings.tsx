@@ -1,14 +1,13 @@
-import { ChevronRight } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { APP_NAME, FIREBASE, PREVIEW } from '../config';
-import { data, readPhoto, saveMany, saveSettings, signIn, signOut } from '../data/store';
-import { mergeInto } from '../data/repo';
+import { data, readPhoto, saveMany, saveMarks, saveSettings, signIn, signOut } from '../data/store';
+import { mergeInto, newerMarks } from '../data/repo';
 import { makeBackup, readBackup } from '../lib/backup';
 import { install } from '../lib/install';
 import { ask, notify } from '../lib/notice';
 import { checkKey, TmdbError, tmdbMessage } from '../lib/tmdb';
 import type { Entry } from '../lib/types';
-import { Button, Group } from './parts';
+import { Button, Group, LinkRow } from './parts';
 import { SheetHead } from './Sheet';
 import { ui } from './state';
 
@@ -64,13 +63,6 @@ function KeyField() {
   );
 }
 
-const LinkRow = ({ label, onClick }: { label: string; onClick: () => void }) => (
-  <button type="button" className="row link" onClick={onClick}>
-    <span className="row-label">{label}</span>
-    <ChevronRight aria-hidden="true" />
-  </button>
-);
-
 /** How a booking screen gets here from the cinema's app: only an app on the home screen is in the share menu. */
 function Sharing({ safe }: { safe: boolean }) {
   const { installed, offer } = install.use((s) => s);
@@ -114,7 +106,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
     if (PREVIEW) return notify('미리보기에서는 저장할 수 없어요. 실제 앱에서는 파일로 저장돼요.');
     setBusy(true);
     try {
-      const blob = await makeBackup(entries, readPhoto);
+      const blob = await makeBackup(entries, readPhoto, data.get().marks ?? {});
       const { download } = await import('../images/draw');
       download(blob, `${APP_NAME}_백업_${ui.get().today}.json`);
       notify(`기록 ${entries.length}편을 파일로 저장했어요`);
@@ -131,19 +123,23 @@ export function Settings({ onClose }: { onClose: () => void }) {
       const b = readBackup(await f.text());
       const have = new Map(entries.map((e) => [e.id, e.updatedAt]));
       const fresh = b.entries.filter((e: Entry) => (have.get(e.id) ?? -1) < e.updatedAt).length;
-      if (!fresh) return notify('백업에 있는 기록이 이미 모두 있어요');
+      const marks = newerMarks(b.marks, data.get().marks ?? {});
+      const said = Object.keys(marks).length;
+      if (!fresh && !said) return notify('백업에 있는 기록이 이미 모두 있어요');
+      const what = [fresh > 0 && `기록 ${fresh}편`, said > 0 && `추천에서 고른 영화 ${said}편`].filter(Boolean).join('과 ');
       const ok = await ask({
-        title: `기록 ${fresh}편을 불러올까요?`,
+        title: `${what}을 불러올까요?`,
         message: `백업에는 모두 ${b.entries.length}편이 있어요. 지금 있는 기록은 지워지지 않아요.`,
         confirm: '불러오기',
       });
       if (!ok) return;
       const n = await mergeInto(
-        { entries: b.entries, settings: {}, photo: async (id) => b.photos.get(id) ?? null },
-        { save: saveMany } as Parameters<typeof mergeInto>[1],
+        { entries: b.entries, photo: async (id) => b.photos.get(id) ?? null },
+        { save: saveMany },
         entries,
       );
-      notify(`기록 ${n}편을 불러왔어요${b.skipped ? ` (읽을 수 없는 ${b.skipped}편은 뺐어요)` : ''}`);
+      if (said) await saveMarks(marks);
+      notify(`${n ? `기록 ${n}편` : what}을 불러왔어요${b.skipped ? ` (읽을 수 없는 ${b.skipped}편은 뺐어요)` : ''}`);
     } catch (e) {
       notify(e instanceof Error ? e.message : '백업 파일을 읽지 못했어요.');
     }
@@ -206,7 +202,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
 
         {where !== 'sample' && <Sharing safe={where === 'cloud'} />}
 
-        <Group title="백업" note="백업 파일에는 별점, 한줄평, 티켓 사진이 모두 들어 있어요.">
+        <Group title="백업" note="백업 파일에는 별점, 한줄평, 티켓 사진, 추천에서 고른 영화가 모두 들어 있어요.">
           <LinkRow label={busy ? '백업 만드는 중' : '백업 파일 저장'} onClick={() => !busy && void backup()} />
           <LinkRow label="백업 파일 불러오기" onClick={() => file.current!.click()} />
           <input

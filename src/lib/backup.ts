@@ -1,5 +1,5 @@
 import { isDate } from './dates';
-import { photoId, type Actor, type Entry } from './types';
+import { photoId, type Actor, type Entry, type Mark, type Marks, type Movie } from './types';
 
 interface BackupFile {
   app: 'my-movies';
@@ -7,6 +7,8 @@ interface BackupFile {
   savedAt: string;
   entries: Entry[];
   photos: Record<string, string>;
+  /** Missing in files from before there were suggestions. */
+  marks?: Marks;
 }
 
 const toDataUrl = (b: Blob) =>
@@ -23,7 +25,7 @@ const fromDataUrl = (s: string) => {
   return new Blob([Uint8Array.from(atob(m[2]!), (c) => c.charCodeAt(0))], { type: m[1]! });
 };
 
-export async function makeBackup(entries: Entry[], photo: (id: string) => Promise<Blob | null>): Promise<Blob> {
+export async function makeBackup(entries: Entry[], photo: (id: string) => Promise<Blob | null>, marks: Marks = {}): Promise<Blob> {
   const photos: BackupFile['photos'] = {};
   for (const e of entries) {
     for (const kind of ['ticket', 'cover'] as const) {
@@ -31,7 +33,7 @@ export async function makeBackup(entries: Entry[], photo: (id: string) => Promis
       if (blob) photos[photoId(e.id, kind)] = await toDataUrl(blob);
     }
   }
-  const file: BackupFile = { app: 'my-movies', version: 1, savedAt: new Date().toISOString(), entries, photos };
+  const file: BackupFile = { app: 'my-movies', version: 1, savedAt: new Date().toISOString(), entries, photos, marks };
   return new Blob([JSON.stringify(file)], { type: 'application/json' });
 }
 
@@ -46,30 +48,38 @@ function cleanActor(v: unknown): Actor | null {
   return id && name ? { id, name, ...(isPath(photo) && { photo }) } : null;
 }
 
+function cleanMovie(v: unknown): Movie | null {
+  const m = (v ?? {}) as Partial<Movie>;
+  const title = text(m.title, 300);
+  const poster = text(m.poster);
+  if (!title) return null;
+  return {
+    tmdbId: num(m.tmdbId) ?? null,
+    title,
+    ...(text(m.original) && { original: text(m.original, 300) }),
+    ...(num(m.year) && { year: num(m.year)! }),
+    ...(num(m.runtime) && { runtime: num(m.runtime)! }),
+    ...(Array.isArray(m.genres) && { genres: m.genres.map((g) => text(g, 40)).filter(Boolean) }),
+    ...(text(m.director) && { director: text(m.director, 300) }),
+    ...(Array.isArray(m.cast) && { cast: m.cast.map(cleanActor).filter((a) => a !== null) }),
+    ...(isPath(poster) && { poster }),
+  };
+}
+
+const cleanStars = (v: unknown) => Math.max(0, Math.min(5, Math.round((num(v) ?? 0) * 2) / 2));
+
 /** Rebuilds a record field by field, so a damaged or edited file cannot put odd data in the app. */
 function cleanEntry(v: unknown): Entry | null {
   if (!v || typeof v !== 'object') return null;
   const e = v as Partial<Entry>;
-  const m = (e.movie ?? {}) as Partial<Entry['movie']>;
-  const title = text(m.title, 300);
-  if (!text(e.id) || !isDate(text(e.date)) || !title) return null;
-  const poster = text(m.poster);
+  const movie = cleanMovie(e.movie);
+  if (!text(e.id) || !isDate(text(e.date)) || !movie) return null;
   const now = Date.now();
   return {
     id: text(e.id),
     date: text(e.date),
-    movie: {
-      tmdbId: num(m.tmdbId) ?? null,
-      title,
-      ...(text(m.original) && { original: text(m.original, 300) }),
-      ...(num(m.year) && { year: num(m.year)! }),
-      ...(num(m.runtime) && { runtime: num(m.runtime)! }),
-      ...(Array.isArray(m.genres) && { genres: m.genres.map((g) => text(g, 40)).filter(Boolean) }),
-      ...(text(m.director) && { director: text(m.director, 300) }),
-      ...(Array.isArray(m.cast) && { cast: m.cast.map(cleanActor).filter((a) => a !== null) }),
-      ...(isPath(poster) && { poster }),
-    },
-    rating: Math.max(0, Math.min(5, Math.round((num(e.rating) ?? 0) * 2) / 2)),
+    movie,
+    rating: cleanStars(e.rating),
     review: text(e.review, 2000),
     place: text(e.place, 200),
     seat: text(e.seat, 200),
@@ -81,7 +91,14 @@ function cleanEntry(v: unknown): Entry | null {
   };
 }
 
-export function readBackup(json: string): { entries: Entry[]; photos: Map<string, Blob>; skipped: number } {
+function cleanMark(v: unknown): Mark | null {
+  const m = (v ?? {}) as Partial<Mark>;
+  const movie = cleanMovie(m.movie);
+  if (!movie?.tmdbId || (m.verdict !== 'seen' && m.verdict !== 'later' && m.verdict !== 'no')) return null;
+  return { movie, verdict: m.verdict, rating: cleanStars(m.rating), vote: num(m.vote) ?? 0, votes: num(m.votes) ?? 0, updatedAt: num(m.updatedAt) ?? 0 };
+}
+
+export function readBackup(json: string): { entries: Entry[]; photos: Map<string, Blob>; marks: Marks; skipped: number } {
   let f: Partial<BackupFile>;
   try {
     f = JSON.parse(json) as Partial<BackupFile>;
@@ -100,5 +117,6 @@ export function readBackup(json: string): { entries: Entry[]; photos: Map<string
     e.ticket &&= photos.has(photoId(e.id, 'ticket'));
     e.cover &&= photos.has(photoId(e.id, 'cover'));
   }
-  return { entries, photos, skipped: f.entries.length - entries.length };
+  const marks = Object.fromEntries(Object.values(f.marks ?? {}).flatMap((v) => cleanMark(v) ?? []).map((m) => [m.movie.tmdbId!, m]));
+  return { entries, photos, marks, skipped: f.entries.length - entries.length };
 }

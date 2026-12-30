@@ -290,7 +290,8 @@ input[type='search']::-webkit-search-cancel-button {
   align-items: center;
   justify-content: center;
   gap: 1px;
-  width: 80px;
+  /* Four of them and the round button also have to fit a small phone. */
+  width: min(80px, (100vw - 100px) / 4);
   height: 50px;
   border-radius: 999px;
   color: #55555a;
@@ -346,6 +347,15 @@ input[type='search']::-webkit-search-cancel-button {
 .toolbar .tabs svg {
   width: 18px;
   height: 18px;
+}
+/* On the unfolded phone the month and its arrows need the room of the icons. */
+@media (max-width: 920px) {
+  .toolbar .tabs svg {
+    display: none;
+  }
+  .toolbar .tabs button {
+    padding: 0 15px;
+  }
 }
 .toolbar .add.icon-btn {
   width: 42px;
@@ -1966,6 +1976,431 @@ li + li > .entry-row::before,
 .wide .totals,
 .wide .table-toggle {
   grid-column: 1 / -1;
+}
+
+/* ---------- Suggestions ---------- */
+
+.undo.btn {
+  height: 32px;
+  padding: 0 13px;
+  font-size: 14px;
+}
+.suggest {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.suggest-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 16px var(--dock);
+}
+.suggest-main > * {
+  flex: none;
+}
+.wide .suggest {
+  gap: 16px;
+  width: 100%;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 0 24px 20px;
+}
+.wide .suggest-main {
+  padding: 0;
+  border-radius: 24px;
+}
+/* The card keeps its height from film to film, so that the buttons stay under the thumb. */
+.deck-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: clamp(424px, var(--app-h, 100dvh) - 206px, 560px);
+  padding: 16px;
+}
+.wide .deck-card {
+  height: clamp(424px, var(--app-h, 100dvh) - 82px, 640px);
+  padding: 20px;
+}
+.deck-card.blank {
+  align-items: center;
+  justify-content: center;
+}
+.deck-card.blank .empty {
+  padding: 0 16px;
+}
+.empty progress {
+  width: 200px;
+  margin-top: 14px;
+}
+.deck-film {
+  flex: none;
+  display: grid;
+  grid-template-columns: min(37%, 176px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+  text-align: left;
+}
+.wide .deck-film {
+  gap: 20px;
+}
+.deck-film .poster {
+  border-radius: 12px;
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.08),
+    0 6px 18px rgb(0 0 0 / 0.14);
+  animation: arrive 0.32s var(--ease);
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+}
+.deck-text {
+  display: grid;
+  gap: 3px;
+  padding-top: 2px;
+  font-size: 14px;
+  color: var(--ink-2);
+}
+.deck-text strong {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.22;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+}
+.wide .deck-text strong {
+  font-size: 24px;
+}
+.deck-people {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-height: 1.4;
+}
+.votes {
+  display: grid;
+  gap: 4px;
+  margin: 7px 0;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.votes div {
+  display: grid;
+  grid-template-columns: 78px auto;
+  justify-content: start;
+  align-items: center;
+  white-space: nowrap;
+}
+.votes dd {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 400px) {
+  .votes {
+    font-size: 12px;
+  }
+  .votes div {
+    grid-template-columns: 70px auto;
+  }
+  .votes .stars {
+    --s: 12px;
+  }
+}
+.votes b {
+  font-size: 16px;
+  color: var(--ink);
+}
+.why {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 7px 12px 7px 8px;
+  border-radius: 14px;
+  background: var(--bg);
+  font-size: 14px;
+  line-height: 1.35;
+}
+.why > span:only-child {
+  padding-left: 4px;
+}
+.why-pics {
+  flex: none;
+  display: flex;
+  gap: 3px;
+}
+.why-pics .poster {
+  width: 26px;
+  border-radius: 4px;
+}
+.why > span:last-child {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.film .why {
+  background: var(--card);
+}
+.plot {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  font-size: 15px;
+  line-height: 1.5;
+  mask-image: linear-gradient(#000 calc(100% - 22px), transparent);
+}
+.verdicts {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  height: 58px;
+}
+.verdicts > button:not(.btn) {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 2px;
+  border-radius: 18px;
+  background: var(--fill);
+  font-size: 14px;
+  font-weight: 600;
+  transition: background 0.2s;
+}
+.verdicts > button:not(.btn):active {
+  background: var(--press);
+}
+.verdicts > button[aria-pressed='true'] {
+  background: var(--red);
+  color: #fff;
+}
+.verdicts svg {
+  width: 20px;
+  height: 20px;
+  stroke-width: 2.2;
+}
+.film .verdicts > button:not([aria-pressed='true']) {
+  background: var(--card);
+}
+.verdicts.give {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.give .rating {
+  flex-direction: row;
+  gap: 12px;
+}
+.give .rating-stars .stars {
+  --s: 34px;
+}
+.give .rating-value {
+  min-width: 28px;
+}
+.give .rating-value.none {
+  display: none;
+}
+.later header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 6px 4px 12px;
+}
+.later h2 {
+  font-size: 20px;
+  font-weight: 700;
+}
+.later header p,
+.later-none {
+  font-size: 14px;
+  color: var(--ink-2);
+}
+.later-none {
+  padding: 0 4px;
+}
+.later .wide-btn {
+  margin-top: 16px;
+}
+.panel .later header {
+  padding-top: 18px;
+}
+.panel .poster-grid {
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  gap: 14px 10px;
+}
+.poster-grid small {
+  display: block;
+  margin-top: -3px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ink-2);
+}
+.films button > span:not(.poster) {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.3;
+}
+.taste ul {
+  display: grid;
+  gap: 9px;
+  margin-top: 14px;
+}
+.taste li {
+  display: grid;
+  grid-template-columns: 74px 1fr 38px;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+}
+.taste b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.lean {
+  position: relative;
+  height: 14px;
+  background: linear-gradient(#d1d1d6, #d1d1d6) center / 1px 100% no-repeat;
+}
+.lean::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 50%;
+  width: var(--w);
+  border-radius: 0 4px 4px 0;
+  background: var(--red);
+}
+.down .lean::before {
+  inset: 0 50% 0 auto;
+  border-radius: 4px 0 0 4px;
+  background: #8e8e93;
+}
+.taste .card-note {
+  margin-top: 14px;
+}
+.scroll.film .detail-top h2 {
+  font-size: 23px;
+  font-weight: 700;
+  line-height: 1.22;
+  letter-spacing: -0.03em;
+}
+.film-plot {
+  padding: 13px 16px;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.film > .rating {
+  margin-top: 14px;
+}
+.film .btn.soft {
+  background: var(--card);
+}
+
+/* ---------- Stars from 왓챠피디아 ---------- */
+
+.steps a {
+  color: var(--red);
+}
+.paste {
+  display: block;
+  width: 100%;
+  height: 132px;
+  padding: 13px 16px;
+  border-radius: 20px;
+  background: var(--card);
+  font-size: 15px;
+  resize: none;
+}
+.watcha-read {
+  padding: 0 4px;
+  font-size: 15px;
+  color: var(--ink-2);
+}
+.watcha-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.watcha-head .btn {
+  height: 24px;
+  font-size: 15px;
+}
+.entry-row.change {
+  grid-template-columns: 40px minmax(0, 1fr) auto auto;
+  cursor: pointer;
+}
+.change-stars {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.change-stars b {
+  color: var(--ink);
+}
+.watcha .row-label {
+  flex: 1;
+}
+.watcha input[type='checkbox'] {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--red);
+}
+.titles {
+  font-size: 15px;
+}
+.titles summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 13px 16px;
+  cursor: pointer;
+}
+.titles summary::-webkit-details-marker {
+  display: none;
+}
+.titles b {
+  margin-left: auto;
+  font-weight: 400;
+  color: var(--ink-2);
+}
+.titles svg {
+  width: 18px;
+  height: 18px;
+  color: #c4c4c7;
+  transition: transform 0.2s;
+}
+.titles[open] svg {
+  transform: rotate(90deg);
+}
+.titles p {
+  padding: 0 16px 13px;
+  color: var(--ink-2);
+}
+.sheet-foot {
+  flex: none;
+  padding: 10px 16px 16px;
 }
 
 /* ---------- Wrap-up ---------- */

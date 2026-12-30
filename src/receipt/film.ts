@@ -4,12 +4,13 @@ import { bareTitle, jamoDistance } from './parse';
 
 /** What a cinema adds to a title and TMDB leaves out, or the other way round. */
 const EXTRAS = /\d+\s?주년(?:\s?기념)?|특별판|특별\s?상영|재개봉|리마스터(?:링|드)?|감독판|확장판|디렉터스\s?컷|무삭제판?|극장판|앵콜|앙코르|4K/gi;
-const key = (s: string) => bareTitle(s.replace(EXTRAS, ' ')) || bareTitle(s);
+/** A title without spaces, signs and such extras. */
+export const filmName = (s: string) => bareTitle(s.replace(EXTRAS, ' ')) || bareTitle(s) || s.trim();
 const digits = (s: string) => s.replace(/\D/g, '');
 
 /** 0 for the same title, more for every stroke misread, Infinity for another film. */
-function apart(read: string, title: string): number {
-  const [a, b] = [key(read), key(title)];
+export function apart(read: string, title: string): number {
+  const [a, b] = [filmName(read), filmName(title)];
   if (a === b) return 0;
   // "주토피아" and "주토피아 2" are one letter apart, and two films.
   if (!a || digits(a) !== digits(b)) return Infinity;

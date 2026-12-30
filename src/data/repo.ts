@@ -1,8 +1,10 @@
-import type { Actor, Entry, Settings } from '../lib/types';
+import type { Actor, Entry, Mark, Marks, Settings } from '../lib/types';
 
 export interface Snapshot {
   entries: Entry[];
   settings: Settings;
+  /** Null until they are loaded, which must not hold up the calendar. */
+  marks: Marks | null;
 }
 
 /** Photos to write with an entry: photo id to image, or null to delete it. */
@@ -18,10 +20,16 @@ export interface Repo {
   remove(entry: Entry): Promise<void>;
   photo(id: string): Promise<Blob | null>;
   saveSettings(s: Settings): Promise<void>;
+  /** Notes what was said about films; null takes it back. The other films stay as they are. */
+  saveMarks(changes: Record<string, Mark | null>): Promise<void>;
 }
 
+/** What the second place lacks or has in an older version. */
+export const newerMarks = (from: Marks, than: Marks): Marks =>
+  Object.fromEntries(Object.entries(from).filter(([id, m]) => (than[id]?.updatedAt ?? -1) < m.updatedAt));
+
 /** Copies everything from one place to the other; the newer version of a record wins. */
-export async function mergeInto(from: Snapshot & { photo: Repo['photo'] }, to: Repo, existing: Entry[]) {
+export async function mergeInto(from: { entries: Entry[]; photo: Repo['photo'] }, to: Pick<Repo, 'save'>, existing: Entry[]) {
   const have = new Map(existing.map((e) => [e.id, e.updatedAt]));
   const fresh = from.entries.filter((e) => (have.get(e.id) ?? -1) < e.updatedAt);
   for (let i = 0; i < fresh.length; i += 20) {

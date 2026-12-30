@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { FIREBASE } from '../config';
-import { createStore } from '../lib/create-store';
+import { createStore, local } from '../lib/create-store';
 import { ask, notify } from '../lib/notice';
-import { photoId, type Actor, type Entry, type PhotoEdits, type PhotoKind, type Settings } from '../lib/types';
+import { photoId, type Actor, type Entry, type Mark, type Marks, type PhotoEdits, type PhotoKind, type Settings } from '../lib/types';
 import { DeviceRepo } from './device';
-import { mergeInto, type PhotoWrites, type Repo } from './repo';
+import { mergeInto, newerMarks, type PhotoWrites, type Repo } from './repo';
 
 export interface Account {
   name: string;
@@ -18,6 +18,8 @@ export const data = createStore({
   account: null as Account | null,
   entries: [] as Entry[],
   settings: {} as Settings,
+  /** What was said about films that are not in the calendar. Null until they are loaded. */
+  marks: null as Marks | null,
 });
 
 let repo: Repo;
@@ -42,7 +44,7 @@ function use(
   stop();
   repo = next;
   let first = onFirst;
-  data.set({ where, account });
+  data.set({ where, account, marks: null });
   stop = next.watch((s) => {
     data.set({ ...s, phase: 'ready' });
     first?.(s.entries);
@@ -78,13 +80,28 @@ export async function start() {
   });
 }
 
+/** The marks, as soon as they are there. */
+const loadedMarks = () =>
+  new Promise<Marks>((resolve) => {
+    const look = () => {
+      const { marks } = data.get();
+      if (!marks) return;
+      off();
+      resolve(marks);
+    };
+    const off = data.follow(look);
+    look();
+  });
+
 /** Moves what was recorded on this device before signing in up to the account. */
 async function moveUp(device: DeviceRepo, to: Repo, existing: Entry[], allSent: () => Promise<void>) {
   const mine = await device.read();
   const settings = data.get().settings;
   if (mine.settings.tmdbKey && !settings.tmdbKey) await to.saveSettings({ ...settings, tmdbKey: mine.settings.tmdbKey });
-  if (!mine.entries.length) return;
+  const said = Object.keys(mine.marks).length > 0;
+  if (!mine.entries.length && !said) return;
   const moved = await mergeInto({ ...mine, photo: (id) => device.photo(id) }, to, existing);
+  if (said) await to.saveMarks(newerMarks(mine.marks, await loadedMarks()));
   // The device copy goes only after the server has everything.
   await allSent();
   await device.clear();
@@ -128,9 +145,13 @@ export async function signOut() {
   );
   if (!ok) return;
   stop();
+  local.write(ADVICE, null);
   await cloud.leave();
   location.reload();
 }
+
+/** Where `suggest.ts` keeps TMDB's answers, which tell what was watched here. */
+export const ADVICE = 'advice';
 
 /** A form opened before the cast was known, or a film recorded once more, takes it from the records. */
 function withCast(e: Entry): Entry {
@@ -156,6 +177,7 @@ export async function saveEntry(entry: Entry, edits: PhotoEdits = {}) {
 export const saveMany = (entries: Entry[], photos?: PhotoWrites) => repo.save(entries.map(withCast), photos);
 export const removeEntry = (e: Entry) => repo.remove(e);
 export const saveSettings = (s: Settings) => repo.saveSettings(s);
+export const saveMarks = (changes: Record<string, Mark | null>) => repo.saveMarks(changes);
 export const readPhoto = (id: string) => repo.photo(id);
 
 const urls = new Map<string, Promise<string | null>>();

@@ -70,7 +70,7 @@ export const Stars = ({ value, size }: { value: number; size?: number }) => (
 );
 
 /** Five stars to tap or slide over, in half steps. Sliding off the left edge clears the rating. */
-export function RatingInput({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+export function RatingInput({ value, onChange, onRelease }: { value: number; onChange: (v: number) => void; onRelease?: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const held = useRef(false);
   const pick = (e: PointerEvent) => {
@@ -97,7 +97,7 @@ export function RatingInput({ value, onChange }: { value: number; onChange: (v: 
           pick(e);
         }}
         onPointerMove={(e) => held.current && pick(e)}
-        onPointerUp={() => (held.current = false)}
+        onPointerUp={() => ((held.current = false), onRelease?.())}
         onPointerCancel={() => (held.current = false)}
         onKeyDown={(e) => {
           const d = step[e.key];
@@ -140,6 +140,15 @@ export const Row = ({ label, children, className }: { label: string; children: R
     <span className="row-label">{label}</span>
     <span className="row-value">{children}</span>
   </div>
+);
+
+/** A row that leads somewhere. */
+export const LinkRow = ({ label, value, onClick }: { label: string; value?: string; onClick: () => void }) => (
+  <button type="button" className="row link" onClick={onClick}>
+    <span className="row-label">{label}</span>
+    {value && <span className="row-value">{value}</span>}
+    <ChevronRight aria-hidden="true" />
+  </button>
 );
 
 export function YearSwitch({ year, years, onChange }: { year: number; years: number[]; onChange: (y: number) => void }) {

@@ -3,12 +3,12 @@ import {
   connectAuthEmulator, getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut, type User,
 } from 'firebase/auth';
 import {
-  Bytes, clearIndexedDbPersistence, collection, connectFirestoreEmulator, doc, getDoc, getDocFromCache, initializeFirestore,
+  Bytes, clearIndexedDbPersistence, collection, connectFirestoreEmulator, deleteField, doc, FieldPath, getDoc, getDocFromCache, initializeFirestore,
   onSnapshot, persistentLocalCache, persistentMultipleTabManager, setDoc, terminate, waitForPendingWrites, writeBatch,
   type Firestore,
 } from 'firebase/firestore';
 import { FIREBASE } from '../config';
-import type { Actor, Entry, Settings } from '../lib/types';
+import type { Actor, Entry, Mark, Marks, Settings } from '../lib/types';
 import type { PhotoWrites, Repo, Snapshot } from './repo';
 
 const app = initializeApp(FIREBASE!);
@@ -46,6 +46,9 @@ export async function leave() {
   await clearIndexedDbPersistence(fs).catch(() => undefined);
 }
 
+/** What was said about films is spread over this many documents: one that changes is sent whole to every device. */
+const SHARDS = 16;
+
 /**
  * Records under users/{uid}. Writes are not awaited: Firestore keeps them on the device at once
  * and sends them when there is a connection, and the promise would only settle after that.
@@ -62,7 +65,8 @@ export class CloudRepo implements Repo {
     this.fail = onError;
     let entries: Entry[] | null = null;
     let settings: Settings | null = null;
-    const push = () => entries && settings && onData({ entries, settings });
+    let marks: Marks | null = null;
+    const push = () => entries && settings && onData({ entries, settings, marks });
     const stops = [
       onSnapshot(collection(this.db, 'users', this.uid, 'entries'), (s) => {
         entries = s.docs.map((d) => d.data() as Entry);
@@ -70,6 +74,10 @@ export class CloudRepo implements Repo {
       }, onError),
       onSnapshot(this.at('meta', 'settings'), (d) => {
         settings = (d.data() as Settings | undefined) ?? {};
+        push();
+      }, onError),
+      onSnapshot(collection(this.db, 'users', this.uid, 'marks'), (s) => {
+        marks = Object.assign({}, ...s.docs.map((d) => d.data())) as Marks;
         push();
       }, onError),
     ];
@@ -113,5 +121,20 @@ export class CloudRepo implements Repo {
 
   async saveSettings(s: Settings) {
     setDoc(this.at('meta', 'settings'), s).catch(this.fail);
+  }
+
+  async saveMarks(changes: Record<string, Mark | null>) {
+    const parts = new Map<number, [string, Mark | null][]>();
+    for (const c of Object.entries(changes)) parts.set(+c[0] % SHARDS, [...(parts.get(+c[0] % SHARDS) ?? []), c]);
+    const b = writeBatch(this.db);
+    for (const [n, part] of parts) {
+      // Each film is a field of its own, so that two devices can change different films at once.
+      b.set(
+        this.at('marks', `${n}`),
+        Object.fromEntries(part.map(([id, m]) => [id, m ?? deleteField()])),
+        { mergeFields: part.map(([id]) => new FieldPath(id)) },
+      );
+    }
+    b.commit().catch(this.fail);
   }
 }

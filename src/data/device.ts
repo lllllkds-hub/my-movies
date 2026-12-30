@@ -1,12 +1,13 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
-import type { Actor, Entry, Settings } from '../lib/types';
+import type { Actor, Entry, Mark, Marks, Settings } from '../lib/types';
 import type { PhotoWrites, Repo, Snapshot } from './repo';
 
 interface Schema extends DBSchema {
   entries: { key: string; value: Entry };
   /** Bytes, not Blobs: Blobs in IndexedDB have been lost by browsers before. */
   photos: { key: string; value: { bytes: ArrayBuffer; type: string } };
-  meta: { key: string; value: Settings };
+  /** The settings under "settings", what was said about films under "marks". */
+  meta: { key: string; value: Settings | Marks };
 }
 
 let opening: Promise<IDBPDatabase<Schema>> | null = null;
@@ -22,10 +23,10 @@ const db = () =>
 export class DeviceRepo implements Repo {
   private report: ((s: Snapshot) => void) | null = null;
 
-  async read(): Promise<Snapshot> {
+  async read(): Promise<Snapshot & { marks: Marks }> {
     const d = await db();
-    const [entries, settings] = await Promise.all([d.getAll('entries'), d.get('meta', 'settings')]);
-    return { entries, settings: settings ?? {} };
+    const [entries, settings, marks] = await Promise.all([d.getAll('entries'), d.get('meta', 'settings'), d.get('meta', 'marks')]);
+    return { entries, settings: (settings as Settings | undefined) ?? {}, marks: (marks as Marks | undefined) ?? {} };
   }
 
   watch(onData: (s: Snapshot) => void, onError: (e: unknown) => void) {
@@ -78,6 +79,18 @@ export class DeviceRepo implements Repo {
 
   async saveSettings(s: Settings) {
     await (await db()).put('meta', s, 'settings');
+    await this.refresh();
+  }
+
+  async saveMarks(changes: Record<string, Mark | null>) {
+    const tx = (await db()).transaction('meta', 'readwrite');
+    const marks = { ...((await tx.store.get('marks')) as Marks | undefined) };
+    for (const [id, m] of Object.entries(changes)) {
+      if (m) marks[id] = m;
+      else delete marks[id];
+    }
+    void tx.store.put(marks, 'marks');
+    await tx.done;
     await this.refresh();
   }
 

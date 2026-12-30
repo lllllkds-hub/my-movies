@@ -1,10 +1,10 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DeviceRepo } from '../src/data/device';
-import { mergeInto, type Snapshot } from '../src/data/repo';
+import { mergeInto, newerMarks, type Snapshot } from '../src/data/repo';
 import { makeBackup, readBackup } from '../src/lib/backup';
 import { movieCast, moviePosters, posterUrl, respell } from '../src/lib/tmdb';
-import type { Entry } from '../src/lib/types';
+import type { Entry, Mark } from '../src/lib/types';
 
 const entry = (id: string, o: Partial<Entry> = {}): Entry => ({
   id,
@@ -18,6 +18,15 @@ const entry = (id: string, o: Partial<Entry> = {}): Entry => ({
   cover: false,
   createdAt: 1,
   updatedAt: 1,
+  ...o,
+});
+const mark = (id: number, o: Partial<Mark> = {}): Mark => ({
+  movie: { tmdbId: id, title: '유리 도시', year: 2024, genres: ['SF', '스릴러'], poster: '/c3.jpg' },
+  verdict: 'later',
+  rating: 0,
+  vote: 7.4,
+  votes: 812,
+  updatedAt: 5,
   ...o,
 });
 const jpg = (text: string) => new Blob([text], { type: 'image/jpeg' });
@@ -57,7 +66,6 @@ describe('기기 저장', () => {
     const n = await mergeInto(
       {
         entries: [entry('a', { rating: 2, updatedAt: 3 }), entry('b', { rating: 3, updatedAt: 4, cover: true }), entry('c')],
-        settings: {},
         photo: async (id) => jpg(id),
       },
       repo,
@@ -70,12 +78,37 @@ describe('기기 저장', () => {
   });
 });
 
+describe('추천에서 고른 영화', () => {
+  const repo = new DeviceRepo();
+  beforeEach(() => repo.clear());
+
+  it('영화마다 따로 저장하고 지우며, 기록과 설정은 그대로 둔다', async () => {
+    const seen: Snapshot[] = [];
+    repo.watch((s) => seen.push(s), (e) => { throw e; });
+    await repo.saveSettings({ tmdbKey: 'k' });
+    await repo.save([entry('a')]);
+    await repo.saveMarks({ 7: mark(7), 8: mark(8) });
+    await repo.saveMarks({ 7: null, 9: mark(9, { verdict: 'seen', rating: 4.5 }) });
+    expect(seen.at(-1)).toEqual({ entries: [entry('a')], settings: { tmdbKey: 'k' }, marks: { 8: mark(8), 9: mark(9, { verdict: 'seen', rating: 4.5 }) } });
+    await repo.clear();
+    expect((await repo.read()).marks).toEqual({});
+  });
+
+  it('두 곳을 합칠 때는 나중에 고른 쪽만 옮긴다', () => {
+    const here = { 1: mark(1, { updatedAt: 5 }), 2: mark(2, { updatedAt: 5 }), 3: mark(3) };
+    const there = { 1: mark(1, { verdict: 'no', updatedAt: 9 }), 2: mark(2, { verdict: 'no', updatedAt: 1 }) };
+    expect(Object.keys(newerMarks(here, there))).toEqual(['2', '3']);
+  });
+});
+
 describe('백업', () => {
   it('저장했다가 불러오면 사진까지 그대로다', async () => {
     const all = [entry('a', { ticket: true, cover: true }), entry('b')];
-    const file = await makeBackup(all, async (id) => jpg(id));
+    const marks = { 7: mark(7), 9: mark(9, { verdict: 'seen', rating: 4.5 }) };
+    const file = await makeBackup(all, async (id) => jpg(id), marks);
     const back = readBackup(await file.text());
     expect(back.entries).toEqual(all);
+    expect(back.marks).toEqual(marks);
     expect(back.skipped).toBe(0);
     expect([...back.photos.keys()]).toEqual(['a-ticket', 'a-cover']);
     expect(await back.photos.get('a-cover')!.text()).toBe('a-cover');
@@ -85,6 +118,13 @@ describe('백업', () => {
     expect(() => readBackup('안녕')).toThrow('백업 파일이 아니거나');
     expect(() => readBackup('{"app":"other","entries":[]}')).toThrow('이 앱에서 만든');
     expect(() => readBackup('{"app":"my-movies","version":2,"entries":[]}')).toThrow('더 새로운 버전');
+  });
+
+  it('추천이 생기기 전의 파일도 읽고, 이상한 표시는 뺀다', () => {
+    expect(readBackup('{"app":"my-movies","version":1,"entries":[]}').marks).toEqual({});
+    const marks = { 7: mark(7), 8: { verdict: 'later' }, 9: mark(9, { verdict: 'maybe' as Mark['verdict'] }), 10: mark(10, { rating: 99 }) };
+    const back = readBackup(JSON.stringify({ app: 'my-movies', version: 1, entries: [], marks }));
+    expect(back.marks).toEqual({ 7: mark(7), 10: mark(10, { rating: 5 }) });
   });
 
   it('이상한 값은 걸러 내고 나머지만 불러온다', () => {

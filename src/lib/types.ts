@@ -48,5 +48,24 @@ export interface Settings {
   tmdbKey?: string;
 }
 
+/** Seen, but on a day nobody knows; not seen yet and kept for later; or not wanted. */
+export type Verdict = 'seen' | 'later' | 'no';
+
+/** What was said about a film that is not in the calendar. */
+export interface Mark {
+  /** Its `tmdbId` is always known. */
+  movie: Movie;
+  verdict: Verdict;
+  /** Stars for a film that was seen; 0 means "not rated". */
+  rating: number;
+  /** The mean vote of TMDB's users, 0 to 10, and how many voted. */
+  vote: number;
+  votes: number;
+  updatedAt: number;
+}
+
+/** By TMDB number. */
+export type Marks = Record<string, Mark>;
+
 /** undefined = leave as is, null = delete, Blob = replace. */
 export type PhotoEdits = Partial<Record<PhotoKind, Blob | null>>;

@@ -6,9 +6,10 @@ import { monthOf, today, yearOf } from '../lib/dates';
 import { notify } from '../lib/notice';
 import { takeShared } from '../lib/shared';
 import { onDay } from '../lib/stats';
-import type { Actor, Entry, Movie, PhotoEdits } from '../lib/types';
+import type { Film } from '../lib/suggest';
+import type { Actor, Entry, Movie, PhotoEdits, Verdict } from '../lib/types';
 
-export type Tab = 'calendar' | 'stats' | 'wrap';
+export type Tab = 'calendar' | 'stats' | 'wrap' | 'suggest';
 
 /** A record being written, before it is saved. */
 export interface Draft {
@@ -32,7 +33,11 @@ export type SheetSpec =
   | { kind: 'image'; ym: string }
   | { kind: 'story'; year: number }
   | { kind: 'ticket'; entry: Entry }
-  | { kind: 'actor'; actor: Actor };
+  | { kind: 'actor'; actor: Actor }
+  /** A film that was suggested, or one marked before. */
+  | { kind: 'film'; film: Film }
+  | { kind: 'marks'; verdict: Verdict }
+  | { kind: 'watcha' };
 
 export interface OpenSheet {
   key: number;
@@ -76,6 +81,8 @@ export const dropSheet = (key: number) => ui.set({ sheets: ui.get().sheets.filte
 const emptyDraft = (date: string): Draft => ({ id: null, movie: null, date, rating: 0, review: '', place: '', seat: '', photos: {} });
 
 export const openAdd = (date = ui.get().today) => openSheet({ kind: 'edit', draft: emptyDraft(date) });
+/** Starts a record of a film that is chosen already. */
+export const openAddFilm = (movie: Movie, rating: number) => openSheet({ kind: 'edit', draft: { ...emptyDraft(ui.get().today), movie, rating } });
 
 /** Starts a record from a booking screen that was shared with the app. */
 export async function openShared() {

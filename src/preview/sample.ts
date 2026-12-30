@@ -3,8 +3,9 @@
  * drawn for this purpose, so nothing here belongs to anyone else.
  */
 import type { PhotoWrites, Repo, Snapshot } from '../data/repo';
-import type { Hit } from '../lib/tmdb';
-import type { Actor, Entry, Movie, Settings } from '../lib/types';
+import type { Film as Voted } from '../lib/suggest';
+import type { FilmPage, Hit } from '../lib/tmdb';
+import type { Actor, Entry, Mark, Marks, Movie, Settings } from '../lib/types';
 
 const files = import.meta.glob<string>('./posters/*.webp', { eager: true, query: '?url', import: 'default' });
 const art = (name: string) => files[`./posters/${name}.webp`];
@@ -83,9 +84,26 @@ const entries: Entry[] = LINES.map(([date, title, rating, review, place, seat = 
   createdAt: Date.parse(`${date}T12:00:00Z`) + i, updatedAt: 1,
 }));
 
+/** Films to suggest, made up as well. They have no poster. */
+const MORE: [title: string, year: number, runtime: number, genres: string, vote: number, votes: number, director: string, plot: string][] = [
+  ['구름 우체국', 2019, 112, '드라마 판타지', 8.2, 2140, '문하경', '하늘 위 우체국에서 일하게 된 우진이 주인을 잃은 편지를 하나씩 돌려주러 떠난다.'],
+  ['소금 호텔', 2021, 118, '미스터리 드라마', 7.9, 960, '서도건', '바닷가 호텔에 묵은 손님들이 저마다 같은 꿈을 꾸었다고 말하기 시작한다.'],
+  ['느린 편지', 2016, 104, '로맨스 드라마', 8.0, 1820, '이레나', '일 년 뒤에 도착하는 편지를 주고받던 두 사람이 마침내 같은 역에 내린다.'],
+  ['일요일의 지도', 2022, 98, '모험 가족', 7.6, 730, '강이수', '할아버지가 남긴 지도를 따라 남매가 매주 일요일 동네 밖으로 한 걸음씩 나간다.'],
+  ['열세 번째 의자', 2018, 126, '스릴러 범죄', 7.8, 1540, '차무겸', '열두 명이 모인 저녁 식탁에 의자가 하나 더 놓여 있다.'],
+  ['자정의 온실', 2020, 121, 'SF 드라마', 8.1, 1310, '윤서린', '밤에만 문을 여는 온실에서 사라진 식물학자의 기록이 발견된다.'],
+  ['겨울잠 클럽', 2017, 95, '코미디 가족', 7.2, 610, '표지훈', '겨울 동안 아무것도 하지 않기로 약속한 다섯 친구의 가장 바쁜 석 달.'],
+  ['두 겹의 창문', 2015, 109, '드라마', 7.7, 890, '한유담', '마주 보는 두 창문 사이로 십 년 동안 이어진 인사.'],
+  ['오후 세 시의 택시', 2023, 102, '드라마 코미디', 7.5, 540, '노경태', '늘 같은 시각에 타는 손님을 위해 택시 기사가 길을 돌아가기 시작한다.'],
+  ['바람의 서랍', 2014, 116, '판타지 로맨스', 7.4, 470, '정다온', '서랍을 열 때마다 지난 계절의 바람이 불어 나온다.'],
+];
+const more: Voted[] = MORE.map(([title, year, , genres, vote, votes], i) => ({ movie: { tmdbId: 9_100_000 + i, title, year, genres: genres.split(' ') }, vote, votes }));
+const votes = (m: Movie): Voted => ({ movie: m, vote: 6.4 + ((m.tmdbId! * 7) % 18) / 10, votes: 300 + ((m.tmdbId! * 131) % 2400) });
+const said = (i: number, verdict: Mark['verdict']): Mark => ({ ...more[i]!, verdict, rating: 0, updatedAt: Date.parse('2026-12-20T12:00:00Z') + i });
+
 /** Keeps changes only while the page is open. */
 export class SampleRepo implements Repo {
-  private data: Snapshot = { entries, settings: { tmdbKey: 'sample' } };
+  private data = { entries, settings: { tmdbKey: 'sample' }, marks: { 9100007: said(7, 'later'), 9100008: said(8, 'later') } as Marks };
   private photos = new Map<string, Blob>();
   private report: (s: Snapshot) => void = () => undefined;
 
@@ -94,7 +112,7 @@ export class SampleRepo implements Repo {
     onData(this.data);
     return () => undefined;
   }
-  private set(change: Partial<Snapshot>) {
+  private set(change: Partial<SampleRepo['data']>) {
     this.data = { ...this.data, ...change };
     this.report(this.data);
   }
@@ -111,7 +129,10 @@ export class SampleRepo implements Repo {
     return this.photos.get(id) ?? null;
   }
   async saveSettings(settings: Settings) {
-    this.set({ settings });
+    this.set({ settings: { tmdbKey: '', ...settings } });
+  }
+  async saveMarks(changes: Record<string, Mark | null>) {
+    this.set({ marks: Object.fromEntries(Object.entries({ ...this.data.marks, ...changes }).filter(([, m]) => m)) as Marks });
   }
 }
 
@@ -124,4 +145,17 @@ export const catalog = {
   playing: async () => ['고래의 시간', '마지막 상영', '우주 고양이', '북쪽으로 가는 기차', '레몬 선셋', '겨울 정원', '은하 배달부', '제4의 문', '골목의 재즈'].map((t) => hit(film(t))),
   details: async (id: number) => movies.find((m) => m.tmdbId === id)!,
   posters: async (id: number) => [movies.find((m) => m.tmdbId === id)!.poster!],
+  /** Two or three films that share a genre with this one. */
+  next: async (id: number) => {
+    const m = [...movies, ...more.map((f) => f.movie)].find((x) => x.tmdbId === id)!;
+    return { film: votes(m), next: more.filter((f) => f.movie.genres!.some((g) => m.genres!.includes(g)) && (f.movie.tmdbId! + id) % 3) };
+  },
+  praised: async () => more,
+  rated: async (q: string) => [...movies.map(votes), ...more].filter((f) => bare(f.movie.title).includes(bare(q))),
+  page: async (id: number): Promise<FilmPage> => {
+    const i = more.findIndex((f) => f.movie.tmdbId === id);
+    if (i < 0) return { movie: movies.find((m) => m.tmdbId === id)!, plot: '', cast: castOf(id % 33) };
+    const [, , runtime, , , , director, plot] = MORE[i]!;
+    return { movie: { ...more[i]!.movie, runtime, director }, plot, cast: castOf(i + 3) };
+  },
 };

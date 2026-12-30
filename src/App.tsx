@@ -7,7 +7,7 @@ import { inMonth, monthLine, years } from './lib/stats';
 import { Calendar, turnMonth } from './ui/Calendar';
 import { ActorFilms } from './ui/Cast';
 import { Edit, type Guard } from './ui/Edit';
-import { CalendarIcon, ChartIcon, WrapIcon } from './ui/icons';
+import { CalendarIcon, ChartIcon, SuggestIcon, WrapIcon } from './ui/icons';
 import { Button, cx, IconButton, useWide, YearTitle } from './ui/parts';
 import { Find, MonthList, Selection, TicketView } from './ui/Records';
 import { Settings } from './ui/Settings';
@@ -15,12 +15,15 @@ import { Notices, Sheet, SheetHead } from './ui/Sheet';
 import { closeSheet, dropSheet, keepDraft, openAdd, openDrafts, openShared, openSheet, ui, useLastMonth, useSeen, type OpenSheet, type Tab } from './ui/state';
 import { Stats } from './ui/Stats';
 import { Story } from './ui/Story';
+import { FilmSheet, MarkList, Suggest, SuggestHead } from './ui/Suggest';
+import { Watcha } from './ui/Watcha';
 import { PictureSheet, Wrap } from './ui/Wrap';
 
 const TABS: { id: Tab; label: string; Icon: ComponentType }[] = [
   { id: 'calendar', label: '캘린더', Icon: CalendarIcon },
   { id: 'stats', label: '통계', Icon: ChartIcon },
   { id: 'wrap', label: '결산', Icon: WrapIcon },
+  { id: 'suggest', label: '추천', Icon: SuggestIcon },
 ];
 
 const TabBar = () => {
@@ -170,6 +173,9 @@ const SHEETS: Record<string, { label: string; size: 'fit' | 'tall' }> = {
   settings: { label: '설정', size: 'tall' },
   image: { label: '결산 이미지', size: 'tall' },
   actor: { label: '배우 기록', size: 'tall' },
+  film: { label: '영화 정보', size: 'tall' },
+  marks: { label: '표시한 영화', size: 'tall' },
+  watcha: { label: '왓챠피디아 별점 가져오기', size: 'tall' },
 };
 
 function SheetFor({ item }: { item: OpenSheet }) {
@@ -192,6 +198,9 @@ function SheetFor({ item }: { item: OpenSheet }) {
       {spec.kind === 'settings' && <Settings onClose={done} />}
       {spec.kind === 'actor' && <ActorFilms actor={spec.actor} onClose={done} />}
       {spec.kind === 'image' && <PictureSheet ym={spec.ym} onClose={done} />}
+      {spec.kind === 'film' && <FilmSheet film={spec.film} onClose={done} />}
+      {spec.kind === 'marks' && <MarkList verdict={spec.verdict} onClose={done} />}
+      {spec.kind === 'watcha' && <Watcha onClose={done} />}
     </Sheet>
   );
 }
@@ -254,6 +263,7 @@ export function App() {
   }, [top]);
 
   const clear = () => ui.set({ sel: null });
+  const title = tab === 'suggest' ? <SuggestHead /> : <YearHead name={TABS.find((t) => t.id === tab)!.label} />;
   const inPanel = wide && tab === 'calendar';
   const askLogin = FIREBASE && where === 'device' && phase === 'ready';
 
@@ -261,7 +271,7 @@ export function App() {
     <div className={cx('app', wide ? 'wide' : 'narrow', `on-${tab}`)}>
       {wide ? (
         <header className="toolbar">
-          <div className="toolbar-left">{tab === 'calendar' ? <CalendarHead wide /> : <YearHead name={TABS.find((t) => t.id === tab)!.label} />}</div>
+          <div className="toolbar-left">{tab === 'calendar' ? <CalendarHead wide /> : title}</div>
           <TabBar />
           <div className="toolbar-right">
             {tab === 'calendar' && <ToToday />}
@@ -278,7 +288,7 @@ export function App() {
               <Tools />
             </>
           ) : (
-            <YearHead name={TABS.find((t) => t.id === tab)!.label} />
+            title
           )}
         </div>
       )}
@@ -299,8 +309,10 @@ export function App() {
         </main>
       ) : tab === 'stats' ? (
         <StatsForYear />
-      ) : (
+      ) : tab === 'wrap' ? (
         <Wrap />
+      ) : (
+        <Suggest wide={wide} />
       )}
 
       {!wide && (
