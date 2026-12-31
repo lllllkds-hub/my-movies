@@ -61,18 +61,19 @@ describe('개봉작 TOP 10', () => {
     const list = [entry(1, '겨울 정원', 5, { date: '2026-01-02' }), entry(1, '겨울 정원', 3, { date: '2026-08-02' }), entry(2, '초록 우산', 4)];
     expect(topTen(list, {}, in26(1, 2), 2026).films.map((f) => [f.movie.title, f.stars])).toEqual([['초록 우산', 4], ['겨울 정원', 3]]);
   });
-  it('개봉일을 모르면 극장에서 처음 본 해로 보고, 극장에서 보지 않았으면 만든 해로 본다', () => {
+  it('개봉일을 모르면 처음 본 해로 보고, 집에서 봤으면 만든 해로 본다', () => {
     const list = [
       entry(1, '극장에서 본 영화', 4, { year: 2025, date: '2026-02-01' }),
       entry(1, '극장에서 본 영화', 4, { year: 2025, date: '2027-02-01' }),
       entry(2, '집에서 본 영화', 4, { year: 2025, place: '넷플릭스' }),
+      entry(3, '본 곳을 적지 않은 영화', 3, { year: 2025, place: '' }),
     ];
-    const unknown = new Map<number, number | null>([[1, null], [2, null]]);
-    expect(titles(topTen(list, {}, unknown, 2026).films)).toEqual(['극장에서 본 영화']);
+    const unknown = new Map<number, number | null>([[1, null], [2, null], [3, null]]);
+    expect(titles(topTen(list, {}, unknown, 2026).films)).toEqual(['극장에서 본 영화', '본 곳을 적지 않은 영화']);
     expect(titles(topTen(list, {}, unknown, 2025).films)).toEqual(['집에서 본 영화']);
     // The same goes for films that were not looked up yet.
     const early = topTen(list, {}, new Map(), 2026);
-    expect([titles(early.films), early.unsure]).toEqual([['극장에서 본 영화'], [1, 2]]);
+    expect([titles(early.films), early.unsure]).toEqual([['극장에서 본 영화', '본 곳을 적지 않은 영화'], [1, 2, 3]]);
   });
 });
 

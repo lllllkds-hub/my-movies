@@ -25,9 +25,12 @@ export function openedIn(releases: Release[]): number | null {
   return yearOf(korea) - made > NEW ? made : yearOf(korea);
 }
 
-/** Without a date from TMDB: the year in which I first saw the film at a cinema, or else the one it was made in. */
+/**
+ * Without a date from TMDB: the year in which I first saw the film, unless that was at home, or else the one it was made in.
+ * A film that does not belong here can be left out, but one that is missing cannot be put in.
+ */
 function guess(entries: Entry[], id: number, made: number) {
-  const seen = entries.filter((e) => e.movie.tmdbId === id && venue(e) === 'cinema').map((e) => yearOf(e.date));
+  const seen = entries.filter((e) => e.movie.tmdbId === id && !/^(ott|home)$/.test(venue(e) ?? '')).map((e) => yearOf(e.date));
   return seen.filter((y) => y >= made && y - made <= NEW).sort()[0] ?? made;
 }
 
