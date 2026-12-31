@@ -69,7 +69,7 @@ function wrap(ctx: Ctx, text: string, max: number, lines: number, size: number, 
   return [...out.slice(0, lines - 1), `${last.trimEnd()}…`];
 }
 
-function poster(ctx: Ctx, { movie, img }: Pic, x: number, y: number, w: number) {
+function poster(ctx: Ctx, { movie, img }: Pic, x: number, y: number, w: number, edge = 'rgba(0,0,0,.08)') {
   const h = w * 1.5;
   const r = Math.min(18, w * 0.06);
   ctx.save();
@@ -87,7 +87,7 @@ function poster(ctx: Ctx, { movie, img }: Pic, x: number, y: number, w: number) 
     wrap(ctx, movie.title, w * 0.8, 4, size, 600).forEach((l, i) => say(ctx, l, x + w * 0.1, y + w * 0.24 + i * size * 1.3, size, 600, '#fff'));
   }
   ctx.restore();
-  ctx.strokeStyle = 'rgba(0,0,0,.08)';
+  ctx.strokeStyle = edge;
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, r);
@@ -400,7 +400,7 @@ export async function drawTop(films: TopFilm[], year: number): Promise<HTMLCanva
   ctx.fillStyle = 'rgba(0,0,0,.52)';
   ctx.fillRect(side, top, W - side * 2, tall);
   ctx.restore();
-  poster(ctx, pics[0]!, side + 28, top + 28, (tall - 56) / 1.5);
+  poster(ctx, pics[0]!, side + 28, top + 28, (tall - 56) / 1.5, 'rgba(255,255,255,.4)');
 
   const left = side + 28 + (tall - 56) / 1.5 + 38;
   const room = W - side - 40 - left;
