@@ -1,10 +1,9 @@
 import { ChevronRight, CircleMinus, CirclePlus } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { cups, keepCup, type Cup } from '../data/cups';
-import { directors, openings, wantOpenings } from '../data/lookups';
+import { openings, wantOpenings } from '../data/lookups';
 import { data, leaveOut, rank } from '../data/store';
 import { choicesFor, shuffle } from '../lib/cup';
-import { directorNames } from '../lib/directors';
 import { ask } from '../lib/notice';
 import { score } from '../lib/stats';
 import type { Given } from '../lib/suggest';
@@ -185,14 +184,13 @@ export function Top({ year, list, open, onClose, onGone }: { year: number; list?
   /** How often I went back to them. */
   const [again, setAgain] = useState(0);
   const recorded = useRecorded();
-  const of = directors.use((s) => s.of);
   const shown = useMemo(
     () =>
       ranked.slice(0, PLACES).map(({ movie }) => {
         const entry = recorded.get(movie.tmdbId);
-        return { movie, by: directorNames(movie, of).join(', '), ...(entry && { entry }) };
+        return { movie, ...(entry && { entry }) };
       }),
-    [ranked, recorded, of],
+    [ranked, recorded],
   );
   const inStory = page === 'picture' && shown.length > 0;
   useBarColour('#000000', open && inStory);
@@ -208,7 +206,7 @@ export function Top({ year, list, open, onClose, onGone }: { year: number; list?
     setEnded(null);
     setAgain(again + 1);
   };
-  const label = `${year}년 개봉작 TOP ${shown.length || PLACES}`;
+  const label = `${year}년 영화 TOP ${shown.length || PLACES}`;
   // One of the two is closed all the time; only when both are, nothing is left to show.
   const gone = () => {
     if (!open) onGone();

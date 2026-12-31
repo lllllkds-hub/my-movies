@@ -348,8 +348,6 @@ async function drawCredits(all: Entry[], year: number) {
 
 export interface TopFilm {
   movie: Movie;
-  /** Who directed it. */
-  by: string;
   entry?: Entry;
 }
 
@@ -387,7 +385,6 @@ export async function drawTop(films: TopFilm[], year: number): Promise<HTMLCanva
   const [first, ...others] = films;
   const side = 60;
   const wide = W - side * 2;
-  const soft = 'rgba(255,255,255,.76)';
 
   const { img } = pics[0]!;
   if (img) {
@@ -407,7 +404,7 @@ export async function drawTop(films: TopFilm[], year: number): Promise<HTMLCanva
     const size = count > 4 ? 27 : 31;
     return { from, count, w, size };
   });
-  const head = 172;
+  const head = 126;
   const room = TALL - COVERED * 2 - head;
   const below = 44;
   let cap = 330;
@@ -426,9 +423,7 @@ export async function drawTop(films: TopFilm[], year: number): Promise<HTMLCanva
   const used = head + tall + plan.reduce((sum, r) => sum + below + r.h, 0);
   let y = COVERED + (TALL - COVERED * 2 - used) / 2;
 
-  say(ctx, `${year}년 개봉작`, side, y + 32, 36, 600, soft);
-  say(ctx, `내가 뽑은 TOP ${films.length}`, side - 4, y + 118, 88, 800, '#fff');
-  say(ctx, APP_NAME, W - side, y + 118, 32, 600, soft, 'right');
+  say(ctx, `${year}년 영화 TOP ${films.length}`, side - 4, y + 72, 88, 800, '#fff');
   y += head;
 
   const lit = 'rgba(255,255,255,.22)';
@@ -450,12 +445,9 @@ export async function drawTop(films: TopFilm[], year: number): Promise<HTMLCanva
   const right = W - side - left;
   const big = wrap(ctx, first!.movie.title, right, 3, 72, 800).length > 2 ? 56 : 72;
   const lines = wrap(ctx, first!.movie.title, right, 3, big, 800);
-  const by = wrap(ctx, first!.by, right, 1, 34, 500)[0];
-  let ty = y + tall - 10 - (by ? 56 : 0) - (lines.length - 1) * big * 1.16;
+  const ty = y + tall - 10 - (lines.length - 1) * big * 1.16;
   say(ctx, '1', left - 8, ty - big * 1.12, 190, 800, '#fff');
   lines.forEach((l, i) => say(ctx, l, left, ty + i * big * 1.16, big, 800, '#fff'));
-  ty += (lines.length - 1) * big * 1.16;
-  if (by) say(ctx, by, left, ty + 56, 34, 500, soft);
   y += tall + below;
 
   for (const { from, w, size, titles, h } of plan) {
