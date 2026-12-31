@@ -18,7 +18,7 @@ import { closeSheet, dropSheet, keepDraft, openAdd, openDrafts, openShared, open
 import { Stats } from './ui/Stats';
 import { Story } from './ui/Story';
 import { FilmSheet, MarkList, Suggest, SuggestHead } from './ui/Suggest';
-import { TopSheet } from './ui/Top';
+import { Top } from './ui/Top';
 import { Watcha } from './ui/Watcha';
 import { Wrap } from './ui/Wrap';
 
@@ -175,7 +175,6 @@ const SHEETS: Record<string, { label: string; size: 'fit' | 'tall' }> = {
   find: { label: '내 기록 찾기', size: 'tall' },
   settings: { label: '설정', size: 'tall' },
   image: { label: '결산 이미지', size: 'tall' },
-  top: { label: '개봉작 TOP 10', size: 'tall' },
   actor: { label: '배우 기록', size: 'tall' },
   directors: { label: '감독별 별점', size: 'tall' },
   director: { label: '감독 기록', size: 'tall' },
@@ -190,6 +189,7 @@ function SheetFor({ item }: { item: OpenSheet }) {
   const done = () => closeSheet(key);
   const gone = () => dropSheet(key);
   if (spec.kind === 'story') return <Story year={spec.year} open={open} onClose={done} onGone={gone} />;
+  if (spec.kind === 'top') return <Top year={spec.year} {...(spec.list && { list: true })} open={open} onClose={done} onGone={gone} />;
   if (spec.kind === 'ticket') return <TicketView entry={spec.entry} open={open} onClose={done} onGone={gone} />;
   const { label, size } = SHEETS[spec.kind]!;
   /** Closing by hand may first ask about unsaved text; saving closes straight away. */
@@ -206,7 +206,6 @@ function SheetFor({ item }: { item: OpenSheet }) {
       {spec.kind === 'directors' && <DirectorList onClose={done} />}
       {spec.kind === 'director' && <DirectorFilms director={spec.director} onClose={done} />}
       {spec.kind === 'image' && <PictureSheet ym={spec.ym} onClose={done} />}
-      {spec.kind === 'top' && <TopSheet year={spec.year} onClose={done} />}
       {spec.kind === 'film' && <FilmSheet film={spec.film} onClose={done} />}
       {spec.kind === 'marks' && <MarkList verdict={spec.verdict} onClose={done} />}
       {spec.kind === 'watcha' && <Watcha onClose={done} />}

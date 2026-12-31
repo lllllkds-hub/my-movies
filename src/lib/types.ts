@@ -48,6 +48,8 @@ export interface Settings {
   tmdbKey?: string;
   /** Films that I keep out of the ten best of their year, by TMDB number. */
   leftOut?: number[];
+  /** My order of the best films of a year, by TMDB number. */
+  ranking?: Record<string, number[]>;
 }
 
 /** Seen, but on a day nobody knows; not seen yet and kept for later; or not wanted. */

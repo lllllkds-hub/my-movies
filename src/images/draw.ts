@@ -115,13 +115,13 @@ function star(ctx: Ctx, x: number, y: number, size: number, colour: string) {
   ctx.restore();
 }
 
-function stars(ctx: Ctx, value: number, x: number, y: number, size: number, off = LINE) {
+function stars(ctx: Ctx, value: number, x: number, y: number, size: number) {
   const path = new Path2D(STAR_PATH);
   for (let i = 0; i < 5; i++) {
     ctx.save();
     ctx.translate(x + i * size * 1.06, y);
     ctx.scale(size / 24, size / 24);
-    ctx.fillStyle = off;
+    ctx.fillStyle = LINE;
     ctx.fill(path);
     ctx.beginPath();
     ctx.rect(0, 0, 24 * Math.max(0, Math.min(1, value - i)), 24);
@@ -348,85 +348,138 @@ async function drawCredits(all: Entry[], year: number) {
 
 export interface TopFilm {
   movie: Movie;
-  stars: number;
   /** Who directed it. */
   by: string;
   entry?: Entry;
 }
 
-/** The best films of a year: the first one large, on the colours of its poster, the others in rows of three. */
+/** Instagram lays the profile and the answer box over so much of a story, above and below. */
+const COVERED = 250;
+
+/** Nothing but the colours of a poster, strong, and dark enough for white text. */
+function colours(img: CanvasImageSource) {
+  // Made tiny and large again, its shapes are gone.
+  const sized = (from: CanvasImageSource, w: number, h: number) => {
+    const c = new OffscreenCanvas(w, h);
+    const ctx = c.getContext('2d', { willReadFrequently: true })!;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(from, 0, 0, w, h);
+    return { c, ctx };
+  };
+  const tiny = sized(sized(img, 24, 36).c, 6, 9);
+  const area = tiny.ctx.getImageData(0, 0, 6, 9);
+  const px = area.data;
+  const light = (i: number) => 0.3 * px[i]! + 0.59 * px[i + 1]! + 0.11 * px[i + 2]!;
+  let brightest = 1;
+  for (let i = 0; i < px.length; i += 4) brightest = Math.max(brightest, light(i));
+  const dim = Math.min(0.7, 84 / brightest);
+  for (let i = 0; i < px.length; i += 4) {
+    const l = light(i);
+    for (let k = i; k < i + 3; k++) px[k] = (l + (px[k]! - l) * 1.5) * dim;
+  }
+  tiny.ctx.putImageData(area, 0, 0);
+  return sized(sized(tiny.c, 48, 72).c, 384, 576).c;
+}
+
+/** The best films of a year as a story, on the colours of the first poster: the first film large, the last ones small. */
 export async function drawTop(films: TopFilm[], year: number): Promise<HTMLCanvasElement> {
-  const side = 56;
-  const gap = 22;
-  const cell = (W - side * 2 - gap * 2) / 3;
-  const top = 216;
-  const tall = 330;
-  const row = 436;
-  const pw = 205;
-  const ph = pw * 1.5;
-  const height = top + tall + 66 + Math.ceil((films.length - 1) / 3) * row;
-  const [{ c, ctx }, pics] = await Promise.all([sheet(height, '#f2f2f7'), loadPics(films, true)]);
-  /** One line, set smaller before it is cut. */
-  const line = (text: string, x: number, y: number, max: number, size: number, weight: number, colour: string) => {
-    const s = Math.max(size * 0.8, fit(ctx, text, max, size, weight));
-    say(ctx, wrap(ctx, text, max, 1, s, weight)[0] ?? '', x, y, s, weight, colour);
+  const [{ c, ctx }, pics] = await Promise.all([sheet(TALL, '#1c1c1e'), loadPics(films, true)]);
+  const [first, ...others] = films;
+  const side = 60;
+  const wide = W - side * 2;
+  const soft = 'rgba(255,255,255,.76)';
+
+  const { img } = pics[0]!;
+  if (img) {
+    const w = (TALL * 2) / 3;
+    ctx.drawImage(colours(img), (W - w) / 2, 0, w, TALL);
+  } else {
+    ctx.fillStyle = `hsl(${titleHue(first!.movie.title)} 22% 26%)`;
+    ctx.fillRect(0, 0, W, TALL);
+  }
+
+  // The others stand in one or two rows below the first, each row a little smaller than the one before.
+  const n = others.length;
+  const gap = 20;
+  const rows = (n > 5 ? [Math.floor(n / 2), Math.ceil(n / 2)] : n ? [n] : []).map((count, r) => {
+    const from = r ? Math.floor(n / 2) : 0;
+    const w = (wide - (count - 1) * gap) / count;
+    const size = count > 4 ? 27 : 31;
+    return { from, count, w, size };
+  });
+  const head = 172;
+  const room = TALL - COVERED * 2 - head;
+  const below = 44;
+  let cap = 330;
+  let tall = 0;
+  let plan: { from: number; count: number; w: number; size: number; titles: string[][]; h: number }[] = [];
+  // Two rows of three would be too tall: their posters shrink until the first film has enough room.
+  for (; ; cap -= 6) {
+    plan = rows.map((r) => {
+      const w = Math.min(r.w, cap);
+      const titles = others.slice(r.from, r.from + r.count).map((f) => wrap(ctx, f.movie.title, w, 2, r.size, 700));
+      return { ...r, w, titles, h: w * 1.5 + 14 + Math.max(...titles.map((t) => t.length)) * r.size * 1.24 };
+    });
+    tall = Math.min(640, room - plan.reduce((sum, r) => sum + below + r.h, 0));
+    if (tall >= 380 || cap < 160) break;
+  }
+  const used = head + tall + plan.reduce((sum, r) => sum + below + r.h, 0);
+  let y = COVERED + (TALL - COVERED * 2 - used) / 2;
+
+  say(ctx, `${year}년 개봉작`, side, y + 32, 36, 600, soft);
+  say(ctx, `내가 뽑은 TOP ${films.length}`, side - 4, y + 118, 88, 800, '#fff');
+  say(ctx, APP_NAME, W - side, y + 118, 32, 600, soft, 'right');
+  y += head;
+
+  const lit = 'rgba(255,255,255,.22)';
+  const shade = (x: number, top: number, w: number) => {
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,.4)';
+    ctx.shadowBlur = 40;
+    ctx.shadowOffsetY = 14;
+    ctx.beginPath();
+    ctx.roundRect(x, top, w, w * 1.5, Math.min(18, w * 0.06));
+    ctx.fill();
+    ctx.restore();
   };
 
-  say(ctx, `${year}년 개봉작`, side + 2, 92, 34, 600, SOFT);
-  say(ctx, `내 별점 TOP ${films.length}`, side - 3, 180, 84, 800);
-  say(ctx, APP_NAME, W - side, 180, 34, 600, SOFT, 'right');
+  const pw = tall / 1.5;
+  shade(side, y, pw);
+  poster(ctx, pics[0]!, side, y, pw, lit);
+  const left = side + pw + 44;
+  const right = W - side - left;
+  const big = wrap(ctx, first!.movie.title, right, 3, 72, 800).length > 2 ? 56 : 72;
+  const lines = wrap(ctx, first!.movie.title, right, 3, big, 800);
+  const by = wrap(ctx, first!.by, right, 1, 34, 500)[0];
+  let ty = y + tall - 10 - (by ? 56 : 0) - (lines.length - 1) * big * 1.16;
+  say(ctx, '1', left - 8, ty - big * 1.12, 190, 800, '#fff');
+  lines.forEach((l, i) => say(ctx, l, left, ty + i * big * 1.16, big, 800, '#fff'));
+  ty += (lines.length - 1) * big * 1.16;
+  if (by) say(ctx, by, left, ty + 56, 34, 500, soft);
+  y += tall + below;
 
-  const [best, ...others] = films;
-  const [{ img }] = pics as [Pic];
-  ctx.save();
-  ctx.beginPath();
-  ctx.roundRect(side, top, W - side * 2, tall, 36);
-  ctx.clip();
-  ctx.fillStyle = `hsl(${titleHue(best!.movie.title)} 22% 38%)`;
-  ctx.fillRect(side, top, W - side * 2, tall);
-  if (img) {
-    // Made tiny and large again, nothing is left of a poster but its colours.
-    let from: CanvasImageSource = img;
-    for (const [w, h] of [[24, 36], [6, 9], [48, 72], [384, 576]] as const) {
-      const small = new OffscreenCanvas(w, h);
-      const s = small.getContext('2d')!;
-      s.imageSmoothingQuality = 'high';
-      s.drawImage(from, 0, 0, w, h);
-      from = small;
-    }
-    const w = W - side * 2;
-    ctx.drawImage(from, side, top + tall / 2 - w * 0.75, w, w * 1.5);
+  for (const { from, w, size, titles, h } of plan) {
+    titles.forEach((title, i) => {
+      const x = side + i * (w + gap);
+      const ph = w * 1.5;
+      shade(x, y, w);
+      poster(ctx, pics[from + i + 1]!, x, y, w, lit);
+      // The place stands on the foot of the poster, which is darkened for it.
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, ph, Math.min(18, w * 0.06));
+      ctx.clip();
+      const dark = ctx.createLinearGradient(0, y + ph * 0.52, 0, y + ph);
+      dark.addColorStop(0, 'rgba(0,0,0,0)');
+      dark.addColorStop(1, 'rgba(0,0,0,.78)');
+      ctx.fillStyle = dark;
+      ctx.fillRect(x, y, w, ph);
+      ctx.restore();
+      say(ctx, `${from + i + 2}`, x + w * 0.06, y + ph - w * 0.08, w * 0.42, 800, '#fff');
+      title.forEach((l, k) => say(ctx, l, x, y + ph + 14 + size * (0.88 + k * 1.24), size, 700, '#fff'));
+    });
+    y += h + below;
   }
-  ctx.fillStyle = 'rgba(0,0,0,.52)';
-  ctx.fillRect(side, top, W - side * 2, tall);
-  ctx.restore();
-  poster(ctx, pics[0]!, side + 28, top + 28, (tall - 56) / 1.5, 'rgba(255,255,255,.4)');
-
-  const left = side + 28 + (tall - 56) / 1.5 + 38;
-  const room = W - side - 40 - left;
-  const big = wrap(ctx, best!.movie.title, room - 52, 2, 64, 800).length > 1 ? 52 : 64;
-  const lines = wrap(ctx, best!.movie.title, room - big * 0.8, 2, big, 800);
-  let y = top + tall / 2 - (lines.length * big * 1.18 + 44 + 62) / 2 + big * 0.92;
-  say(ctx, '1', left, y, big, 800, '#fff');
-  lines.forEach((l, i) => say(ctx, l, left + big * 0.8, y + i * big * 1.18, big, 800, '#fff'));
-  y += (lines.length - 1) * big * 1.18 + 48;
-  line(best!.by, left, y, room, 31, 500, 'rgba(255,255,255,.86)');
-  stars(ctx, best!.stars, left, y + 26, 38, 'rgba(255,255,255,.32)');
-  say(ctx, score(best!.stars), left + 38 * 5.3 + 14, y + 58, 38, 700, '#fff');
-
-  others.forEach((f, i) => {
-    const x = side + (i % 3) * (cell + gap);
-    const cy = top + tall + 44 + Math.floor(i / 3) * row;
-    poster(ctx, pics[i + 1]!, x, cy, pw);
-    // Its place and my stars stand beside the poster.
-    const tx = x + pw + 16;
-    const place = `${i + 2}`;
-    say(ctx, place, tx - 3, cy + ph - 46, fit(ctx, place, cell - pw - 14, 88, 800), 800, RED);
-    star(ctx, tx - 1, cy + ph - 28, 28, STAR);
-    say(ctx, score(f.stars), tx + 33, cy + ph - 4, 29, 700);
-    line(f.movie.title, x, cy + ph + 46, cell, 34, 700, INK);
-    line(f.by, x, cy + ph + 84, cell, 28, 400, SOFT);
-  });
   return c;
 }
 

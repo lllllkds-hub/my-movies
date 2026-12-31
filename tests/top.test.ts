@@ -39,13 +39,27 @@ describe('개봉작 TOP 10', () => {
     const top = topTen(list, marks(mark(4, '유리 도시', 4.5), mark(5, 'Umbrella', 4.5)), in26(1, 2, 3, 4, 5), 2026);
     expect(titles(top.films)).toEqual(['달의 뒷면', '유리 도시', '하얀 거짓말들', 'Umbrella', '검은 호수']);
   });
-  it('열 편까지만 놓고, 뺀 영화의 자리는 다음 영화가 채운다', () => {
-    const list = [...'가나다라마바사아자차카타'].map((t, i) => entry(i + 1, t, 4));
+  it('별점 4.0 이상은 모두 후보로 놓고, 뺀 영화는 따로 모은다', () => {
+    const list = [...'가나다라마바사아자차카타'].map((t, i) => entry(i + 1, t, i < 11 ? 4 : 3.5));
     const years = in26(...list.map((e) => e.movie.tmdbId!));
-    expect(titles(topTen(list, {}, years, 2026).films).join('')).toBe('가나다라마바사아자차');
-    const less = topTen(list, {}, years, 2026, [9, 2, 99]);
-    expect(titles(less.films).join('')).toBe('가다라마바사아차카타');
-    expect(titles(less.out)).toEqual(['나', '자']);
+    expect(titles(topTen(list, {}, years, 2026).films).join('')).toBe('가나다라마바사아자차카');
+    const less = topTen(list, {}, years, 2026, { leftOut: [9, 99] });
+    expect(titles(less.films).join('')).toBe('가나다라마바사아차카');
+    expect(titles(less.out)).toEqual(['자']);
+  });
+  it('4.0 이상이 열 편이 안 되면 열 번째에 들 수 있는 영화까지 후보로 놓는다', () => {
+    const rated = [5, 4, 4, 3.5, 3.5, 3.5, 3.5, 3.5, 3, 3, 3, 2.5];
+    const list = [...'가나다라마바사아자차카타'].map((t, i) => entry(i + 1, t, rated[i]!));
+    const years = in26(...list.map((e) => e.movie.tmdbId!));
+    expect(titles(topTen(list, {}, years, 2026).films).join('')).toBe('가나다라마바사아자차카');
+    expect(titles(topTen(list.slice(7), {}, years, 2026).films).join('')).toBe('아자차카타');
+  });
+  it('내가 정한 순서는 그 해의 후보 안에서만 쓴다', () => {
+    const list = [entry(1, '가', 5), entry(2, '나', 4.5), entry(3, '다', 4), entry(4, '라', 4)];
+    const top = topTen(list, {}, in26(1, 2, 3, 4), 2026, { ranking: { 2026: [3, 9, 1, 2], 2025: [4] }, leftOut: [1] });
+    expect(titles(top.ranked)).toEqual(['다', '나']);
+    expect(titles(top.films)).toEqual(['나', '다', '라']);
+    expect(topTen(list, {}, in26(1, 2, 3, 4), 2026).ranked).toEqual([]);
   });
   it('그해 개봉작 가운데 별점이 있는 본 영화만 넣는다', () => {
     const list = [entry(1, '올해 영화', 3), entry(2, '작년 영화', 5, { year: 2025 }), entry(3, '별점 없는 영화', 0), entry(4, '옛날 영화', 5, { year: 1998 }), entry(5, '내년 영화', 5)];

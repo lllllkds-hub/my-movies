@@ -20,6 +20,20 @@ export function useWide(query = '(min-width: 700px)') {
   return wide;
 }
 
+/** Gives the phone's status bar the colour of the page. */
+export function useBarColour(colour: string, on: boolean) {
+  useEffect(() => {
+    if (!on) return;
+    const meta = document.querySelector<HTMLMetaElement>('meta[name=theme-color]');
+    if (!meta) return;
+    const before = meta.content;
+    meta.content = colour;
+    return () => {
+      meta.content = before;
+    };
+  }, [colour, on]);
+}
+
 /** Picks one of a few quiet colours from the title, so a film keeps its colour everywhere. */
 export const titleHue = (title: string) => [...title].reduce((h, c) => (h * 31 + c.codePointAt(0)!) % 360, 7);
 

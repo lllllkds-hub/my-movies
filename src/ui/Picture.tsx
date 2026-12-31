@@ -1,10 +1,10 @@
-import { Download, Share } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { Download, Share, X } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { APP_NAME, PREVIEW } from '../config';
 import type { TopFilm } from '../images/draw';
 import { monthNo } from '../lib/dates';
 import { notify } from '../lib/notice';
-import { Button, cx } from './parts';
+import { Button, IconButton } from './parts';
 import { Close, SheetHead } from './Sheet';
 import { useSeen } from './state';
 
@@ -93,31 +93,42 @@ export function PictureActions({ pic }: { pic: ReturnType<typeof usePicture> }) 
   );
 }
 
-/** A picture with its buttons, the rest of a sheet. A long one is as wide as the sheet and scrolls. */
-export function PictureView({ spec, label, long }: { spec: PictureSpec; label: string; long?: boolean }) {
-  const pic = usePicture(spec);
+const Shown = ({ pic, label }: { pic: ReturnType<typeof usePicture>; label: string }) =>
+  pic === 'failed' ? (
+    <p className="reading-note">이미지를 만들지 못했어요. 인터넷 연결을 확인하고 다시 열어 주세요.</p>
+  ) : pic ? (
+    <img src={pic.url} alt={label} />
+  ) : (
+    <span className="picture-wait" role="status" aria-label="이미지를 만들고 있어요" />
+  );
+
+export function PictureSheet({ ym, onClose }: { ym: string; onClose: () => void }) {
+  const label = `${ym.slice(0, 4)}년 ${monthNo(ym)}월 결산`;
+  const pic = usePicture({ kind: 'month', ym });
   return (
     <>
-      <div className={cx('picture', long && 'long')}>
-        {pic === 'failed' ? (
-          <p className="reading-note">이미지를 만들지 못했어요. 인터넷 연결을 확인하고 다시 열어 주세요.</p>
-        ) : pic ? (
-          <img src={pic.url} alt={label} />
-        ) : (
-          <span className="picture-wait" role="status" aria-label="이미지를 만들고 있어요" />
-        )}
+      <SheetHead title={label} right={<Close onClose={onClose} />} />
+      <div className="picture">
+        <Shown pic={pic} label={label} />
       </div>
       <PictureActions pic={pic} />
     </>
   );
 }
 
-export function PictureSheet({ ym, onClose }: { ym: string; onClose: () => void }) {
-  const label = `${ym.slice(0, 4)}년 ${monthNo(ym)}월 결산`;
+/** A picture made for a story, as large as the screen. The buttons lie where a story shows its own. */
+export function StoryPicture({ spec, label, onClose, children }: { spec: PictureSpec; label: string; onClose: () => void; children: ReactNode }) {
+  const pic = usePicture(spec);
   return (
-    <>
-      <SheetHead title={label} right={<Close onClose={onClose} />} />
-      <PictureView spec={{ kind: 'month', ym }} label={label} />
-    </>
+    <div className="top-story">
+      <Shown pic={pic} label={label} />
+      <header>
+        {children}
+        <IconButton label="닫기" onClick={onClose}>
+          <X />
+        </IconButton>
+      </header>
+      <PictureActions pic={pic} />
+    </div>
   );
 }

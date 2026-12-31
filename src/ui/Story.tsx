@@ -7,7 +7,7 @@ import { recap, type Recap } from '../lib/recap';
 import { posterUrl } from '../lib/tmdb';
 import { deep, ground, type Tone } from '../lib/tone';
 import type { Entry } from '../lib/types';
-import { cx, IconButton } from './parts';
+import { cx, IconButton, useBarColour } from './parts';
 import { Sheet } from './Sheet';
 import {
   Best, Cast, Choose, choose, Count, Credits, First, Genres, Last, Months, Opening, Places, Ratings, Seats, Time, Week, Words,
@@ -57,20 +57,6 @@ function slides(r: Recap, tone: (e: Entry) => Tone, onPick: (e: Entry | null) =>
     { name: 'last', ground: GREY, look: 'light', node: <Last r={r} /> },
   ];
   return all.filter((s) => !!s);
-}
-
-/** Gives the phone's status bar the colour of the page. */
-function useBarColour(colour: string, on: boolean) {
-  useEffect(() => {
-    if (!on) return;
-    const meta = document.querySelector<HTMLMetaElement>('meta[name=theme-color]');
-    if (!meta) return;
-    const before = meta.content;
-    meta.content = colour;
-    return () => {
-      meta.content = before;
-    };
-  }, [colour, on]);
 }
 
 /** The year as a film: full-screen pages turned by tapping the sides, a swipe or the arrow keys. */

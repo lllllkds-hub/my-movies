@@ -1,7 +1,7 @@
 import { yearOf } from './dates';
 import { venue } from './places';
 import { starsGiven, type Given } from './suggest';
-import type { Entry, Marks } from './types';
+import type { Entry, Marks, Settings } from './types';
 
 /** One release of a film, as TMDB tells it. */
 export interface Release {
@@ -34,17 +34,24 @@ function guess(entries: Entry[], id: number, made: number) {
   return seen.filter((y) => y >= made && y - made <= NEW).sort()[0] ?? made;
 }
 
+/** So many films make the ranking. */
+export const PLACES = 10;
+/** Films with this many stars can always get into it. */
+const GOOD = 4;
+
 export interface TopTen {
-  /** Those with most stars, in the order of their titles where the stars are equal. */
+  /** Those that can get into the ranking: most stars first, in the order of their titles where the stars are equal. */
   films: Given[];
-  /** Those I left out, in the same order. */
+  /** The ones among them that I have put in order, the best first. Only the first ten count. */
+  ranked: Given[];
+  /** Those I left out. */
   out: Given[];
   /** Films whose year is a guess, because it was not looked up yet when they opened. */
   unsure: number[];
 }
 
-/** My ten best among the films that opened in one year. */
-export function topTen(entries: Entry[], marks: Marks, opened: ReadonlyMap<number, number | null>, year: number, leftOut: readonly number[] = []): TopTen {
+/** The best films that opened in one year, and my order of them. */
+export function topTen(entries: Entry[], marks: Marks, opened: ReadonlyMap<number, number | null>, year: number, { leftOut = [], ranking = {} }: Settings = {}): TopTen {
   const unsure: number[] = [];
   const all: Given[] = [];
   for (const [id, film] of starsGiven(entries, marks)) {
@@ -56,5 +63,10 @@ export function topTen(entries: Entry[], marks: Marks, opened: ReadonlyMap<numbe
   }
   all.sort((a, b) => b.stars - a.stars || a.movie.title.localeCompare(b.movie.title, 'ko'));
   const isOut = (f: Given) => leftOut.includes(f.movie.tmdbId!);
-  return { films: all.filter((f) => !isOut(f)).slice(0, 10), out: all.filter(isOut), unsure };
+  const kept = all.filter((f) => !isOut(f));
+  // Too few good ones: everyone who could still be the tenth.
+  const least = Math.min(GOOD, kept[PLACES - 1]?.stars ?? 0);
+  const films = kept.filter((f) => f.stars >= least);
+  const ranked = (ranking[year] ?? []).flatMap((id) => films.find((f) => f.movie.tmdbId === id) ?? []);
+  return { films, ranked, out: all.filter(isOut), unsure };
 }

@@ -122,7 +122,6 @@ input[type='search']::-webkit-search-cancel-button {
   .group-box,
   .card,
   .year-card,
-  .picture.long img,
   .panel,
   .wide .calendar,
   .hits,
@@ -432,6 +431,9 @@ input[type='search']::-webkit-search-cancel-button {
   color: var(--red);
   font-size: 17px;
   font-weight: 500;
+}
+.btn.plain:disabled {
+  color: var(--hint);
 }
 .segmented {
   display: flex;
@@ -2608,6 +2610,9 @@ progress::-webkit-progress-value {
   height: 28px;
   font-size: 15px;
 }
+.shelf-head .btn.fill {
+  height: 32px;
+}
 /* The films of a ranking, each with a button to take it out or put it back. */
 .entry-row.choice {
   grid-template-columns: 26px 46px minmax(0, 1fr);
@@ -2623,6 +2628,11 @@ progress::-webkit-progress-value {
 }
 .choice > .lucide-circle-plus {
   fill: #34c759;
+}
+.choice b,
+.shelf b {
+  font-weight: 700;
+  color: var(--red);
 }
 /* A row of posters that runs out of the page on both sides. */
 .shelf {
@@ -2664,19 +2674,42 @@ progress::-webkit-progress-value {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
-.shelf b {
-  font-weight: 700;
-  color: var(--red);
-}
 .wide .shelf {
   --edge: 24px;
   grid-auto-columns: 124px;
 }
-/* A mouse does not scroll sideways, so all ten fit on a computer. */
+/* A mouse does not scroll sideways, so all of them are there on a computer, ten in a row. */
 @media (min-width: 1128px) {
   .wide .shelf {
-    grid-auto-columns: calc((100% - 9 * 12px) / 10);
+    grid-auto-flow: row;
+    grid-template-columns: repeat(10, minmax(0, 1fr));
   }
+}
+.shelf-say {
+  margin-top: -6px;
+  padding: 0 4px 12px;
+  font-size: 14px;
+  color: var(--ink-2);
+}
+.shelf-more {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin-top: 14px;
+  padding: 13px 14px 13px 18px;
+  border-radius: 20px;
+  background: var(--card);
+  font-size: 16px;
+  text-align: left;
+}
+.shelf-more:active {
+  background: var(--fill);
+}
+.shelf-more svg {
+  width: 19px;
+  height: 19px;
+  color: var(--off);
 }
 .month-row {
   position: relative;
@@ -2744,24 +2777,6 @@ progress::-webkit-progress-value {
   height: 100%;
   background: var(--card);
 }
-.picture.long {
-  display: block;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding-bottom: 12px;
-}
-.picture.long > :not(p) {
-  display: block;
-  width: 100%;
-  height: auto;
-  max-height: none;
-}
-.picture.long img {
-  aspect-ratio: auto;
-}
-.long .picture-wait {
-  aspect-ratio: 9 / 16;
-}
 .picture-actions {
   display: flex;
   gap: 8px;
@@ -2771,6 +2786,183 @@ progress::-webkit-progress-value {
   flex: 1;
   height: 48px;
   font-size: 16px;
+}
+/* A story as large as the screen. */
+.s-top-story .sheet-body {
+  background: #000;
+}
+.top-story {
+  position: relative;
+  width: min(100vw, 100dvh * 9 / 16);
+  aspect-ratio: 9 / 16;
+  margin: auto;
+  color: #fff;
+}
+.top-story > img,
+.top-story > .picture-wait {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.top-story > .picture-wait {
+  background: #1c1c1e;
+}
+.top-story > .reading-note {
+  position: absolute;
+  inset: 40% 20px auto;
+  color: var(--ink);
+}
+.top-story header {
+  position: absolute;
+  inset: calc(14px + env(safe-area-inset-top)) 14px auto;
+  display: flex;
+  justify-content: space-between;
+}
+.top-story .picture-actions {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 0 14px calc(14px + env(safe-area-inset-bottom));
+}
+.top-story .picture-actions .btn {
+  height: 44px;
+}
+.top-story .btn.soft,
+.top-story .icon-btn {
+  background: rgb(120 120 128 / 0.42);
+  color: #fff;
+  backdrop-filter: blur(20px);
+}
+.top-story .icon-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+}
+
+/* ---------- World cup ---------- */
+
+.cup-say {
+  padding: 0 4px;
+  color: var(--ink-2);
+  font-size: 15px;
+}
+.cup {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  padding: 0 16px 16px;
+  text-align: center;
+}
+.cup > p {
+  color: var(--ink-2);
+  font-size: 15px;
+}
+.cup-stage {
+  container-type: size;
+  display: grid;
+  place-content: center;
+}
+/* The posters are as large as the width and the height allow, with two lines for the title. */
+.cup-pair {
+  --text: 76px;
+  --w: min(50cqw - 6px, (100cqh - var(--text)) / 1.5);
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, var(--w));
+  gap: 12px;
+  height: calc(var(--w) * 1.5 + var(--text));
+}
+.cup-film {
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  font-size: 13px;
+  color: var(--ink-2);
+  animation: cup-in 0.24s var(--ease);
+  transition:
+    opacity 0.2s,
+    scale 0.2s var(--ease);
+}
+.cup-film .poster {
+  border-radius: 16px;
+  outline: 0 solid var(--red);
+  transition: outline-width 0.12s;
+}
+.cup-film strong {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  margin-top: 9px;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 22px;
+  color: var(--ink);
+}
+.cup-film > span:last-child {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cup-film.won {
+  scale: 1.02;
+}
+.cup-film.won .poster {
+  outline-width: 4px;
+}
+.cup-film.lost {
+  opacity: 0.24;
+  scale: 0.95;
+}
+.cup-pair i {
+  position: absolute;
+  top: calc(var(--w) * 0.75);
+  left: 50%;
+  width: 40px;
+  height: 40px;
+  margin: -20px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 12px rgb(0 0 0 / 0.24);
+  color: var(--red);
+  font-size: 14px;
+  font-style: normal;
+  font-weight: 800;
+  line-height: 40px;
+  pointer-events: none;
+}
+.cup-places {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 40px);
+  justify-content: center;
+  gap: 5px;
+}
+.cup-places .poster {
+  border-radius: 5px;
+}
+.cup-places img.poster,
+.cup-places .poster.blank {
+  animation: arrive 0.35s var(--ease);
+}
+.cup-places b {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--hint);
+}
+.cup-places .now .poster {
+  box-shadow: 0 0 0 2px var(--red);
+}
+.cup-places .now b {
+  color: var(--red);
+}
+@keyframes cup-in {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
 }
 
 /* ---------- Settings and months ---------- */

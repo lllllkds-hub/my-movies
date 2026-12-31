@@ -146,7 +146,7 @@ export async function signOut() {
   );
   if (!ok) return;
   stop();
-  local.close(ADVICE, DIRECTORS, OPENINGS);
+  local.close(ADVICE, DIRECTORS, OPENINGS, CUPS);
   await cloud.leave();
   location.reload();
 }
@@ -155,6 +155,8 @@ export async function signOut() {
 export const ADVICE = 'advice';
 export const DIRECTORS = 'directors';
 export const OPENINGS = 'openings';
+/** Where `cups.ts` keeps the games that are not finished. */
+export const CUPS = 'cups';
 
 /** A form opened before the cast was known, or a film recorded once more, takes it from the records. */
 function withCast(e: Entry): Entry {
@@ -185,6 +187,11 @@ export function leaveOut(film: number, out: boolean) {
   const { settings } = data.get();
   const others = (settings.leftOut ?? []).filter((id) => id !== film);
   saveSettings({ ...settings, leftOut: out ? [...others, film] : others }).catch(trouble);
+}
+/** Keeps my order of the best films of a year. */
+export function rank(year: number, films: number[]) {
+  const { settings } = data.get();
+  saveSettings({ ...settings, ranking: { ...settings.ranking, [year]: films } }).catch(trouble);
 }
 export const saveMarks = (changes: Record<string, Mark | null>) => repo.saveMarks(changes);
 export const readPhoto = (id: string) => repo.photo(id);

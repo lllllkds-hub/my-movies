@@ -31,7 +31,8 @@ export type SheetSpec =
   | { kind: 'find' }
   | { kind: 'settings' }
   | { kind: 'image'; ym: string }
-  | { kind: 'top'; year: number }
+  /** `list` opens it with the films to choose from, not with the picture. */
+  | { kind: 'top'; year: number; list?: boolean }
   | { kind: 'story'; year: number }
   | { kind: 'ticket'; entry: Entry }
   | { kind: 'actor'; actor: Actor }
