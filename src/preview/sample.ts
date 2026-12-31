@@ -100,6 +100,8 @@ const MORE: [title: string, year: number, runtime: number, genres: string, vote:
 const more: Voted[] = MORE.map(([title, year, , genres, vote, votes], i) => ({ movie: { tmdbId: 9_100_000 + i, title, year, genres: genres.split(' ') }, vote, votes }));
 /** Who directed each film: ten people, a few films each. */
 export const made = new Map([...movies, ...more.map((f) => f.movie)].map(({ tmdbId: id }) => [id!, [{ id: id! % 10, name: MORE[id! % 10]![6] }] as Actor[]]));
+/** When each film opened: in the year it was made. */
+export const opened = new Map([...movies, ...more.map((f) => f.movie)].map((m) => [m.tmdbId!, m.year!]));
 const votes = (m: Movie): Voted => ({ movie: m, vote: 6.4 + ((m.tmdbId! * 7) % 18) / 10, votes: 300 + ((m.tmdbId! * 131) % 2400) });
 const said = (i: number, verdict: Mark['verdict']): Mark => ({ ...more[i]!, verdict, rating: 0, updatedAt: Date.parse('2026-12-20T12:00:00Z') + i });
 

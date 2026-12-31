@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { directors } from '../data/people';
+import { directors } from '../data/lookups';
 import { data } from '../data/store';
 import { createStore } from '../lib/create-store';
 import { byStars, directed, directorNames } from '../lib/directors';
@@ -9,7 +9,7 @@ import type { Actor, Entry, Movie } from '../lib/types';
 import { Face, Faces, mostMet } from './Cast';
 import { LinkRow, Poster, Row, Segments, Stars } from './parts';
 import { Close, SheetHead } from './Sheet';
-import { openEntry, openSheet, ui, useSeen } from './state';
+import { openEntry, openSeen, openSheet, ui, useRecorded, useSeen } from './state';
 
 /** Whether the card counts every film seen so far, or those of the year on the page. It stays that way from year to year. */
 const card = createStore({ whole: true });
@@ -149,15 +149,12 @@ export function DirectorRows({ movie }: { movie: Movie }) {
 /** The films of one director that I have seen, the best first. */
 export function DirectorFilms({ director, onClose }: { director: Actor; onClose: () => void }) {
   const { all } = useDirected();
-  const seen = useSeen();
-  const marks = data.use((s) => s.marks);
+  const recorded = useRecorded();
   const { films = [], average = 0 } = all.find((d) => d.director.id === director.id) ?? {};
-  /** The newest record of each film that has one. */
-  const recorded = useMemo(() => new Map([...seen].sort((a, b) => a.date.localeCompare(b.date)).map((e) => [e.movie.tmdbId, e])), [seen]);
-  const show = (e: Entry) => {
+  const show = (movie: Movie, entry?: Entry) => {
     // A record that lies under this sheet is exchanged, so the sheet has to go. Without one, the record opens above and leads back here.
-    if (ui.get().sel) (onClose(), openEntry(e));
-    else ui.set({ sel: { day: e.date, id: e.id } });
+    if (entry && ui.get().sel) (onClose(), openEntry(entry));
+    else openSeen(movie, entry);
   };
   return (
     <>
@@ -171,13 +168,8 @@ export function DirectorFilms({ director, onClose }: { director: Actor; onClose:
         <div className="poster-grid films">
           {films.map(({ movie, stars }) => {
             const entry = recorded.get(movie.tmdbId);
-            const { vote = 0, votes = 0 } = marks?.[movie.tmdbId!] ?? {};
             return (
-              <button
-                key={movie.tmdbId}
-                type="button"
-                onClick={() => (entry ? show(entry) : openSheet({ kind: 'film', film: { movie, vote, votes } }))}
-              >
+              <button key={movie.tmdbId} type="button" onClick={() => show(movie, entry)}>
                 <Poster movie={movie} {...(entry && { entry })} lazy />
                 <span>{movie.title}</span>
                 {stars > 0 && (

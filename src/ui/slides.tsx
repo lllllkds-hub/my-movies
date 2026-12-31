@@ -10,7 +10,7 @@ import { bright, type Tone } from '../lib/tone';
 import type { Entry } from '../lib/types';
 import { Face } from './Cast';
 import { Button, cx, Poster, Stars } from './parts';
-import { PictureActions, usePicture, type YearPicture } from './Wrap';
+import { PictureActions, usePicture, type YearPicture } from './Picture';
 
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const vars = (v: Record<string, string | number>) => v as CSSProperties;

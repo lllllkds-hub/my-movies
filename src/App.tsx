@@ -10,6 +10,7 @@ import { DirectorFilms, DirectorList } from './ui/Directors';
 import { Edit, type Guard } from './ui/Edit';
 import { CalendarIcon, ChartIcon, SuggestIcon, WrapIcon } from './ui/icons';
 import { Button, cx, IconButton, useWide, YearTitle } from './ui/parts';
+import { PictureSheet } from './ui/Picture';
 import { Find, MonthList, Selection, TicketView } from './ui/Records';
 import { Settings } from './ui/Settings';
 import { Notices, Sheet, SheetHead } from './ui/Sheet';
@@ -17,8 +18,9 @@ import { closeSheet, dropSheet, keepDraft, openAdd, openDrafts, openShared, open
 import { Stats } from './ui/Stats';
 import { Story } from './ui/Story';
 import { FilmSheet, MarkList, Suggest, SuggestHead } from './ui/Suggest';
+import { TopSheet } from './ui/Top';
 import { Watcha } from './ui/Watcha';
-import { PictureSheet, Wrap } from './ui/Wrap';
+import { Wrap } from './ui/Wrap';
 
 const TABS: { id: Tab; label: string; Icon: ComponentType }[] = [
   { id: 'calendar', label: '캘린더', Icon: CalendarIcon },
@@ -173,6 +175,7 @@ const SHEETS: Record<string, { label: string; size: 'fit' | 'tall' }> = {
   find: { label: '내 기록 찾기', size: 'tall' },
   settings: { label: '설정', size: 'tall' },
   image: { label: '결산 이미지', size: 'tall' },
+  top: { label: '개봉작 TOP 10', size: 'tall' },
   actor: { label: '배우 기록', size: 'tall' },
   directors: { label: '감독별 별점', size: 'tall' },
   director: { label: '감독 기록', size: 'tall' },
@@ -203,6 +206,7 @@ function SheetFor({ item }: { item: OpenSheet }) {
       {spec.kind === 'directors' && <DirectorList onClose={done} />}
       {spec.kind === 'director' && <DirectorFilms director={spec.director} onClose={done} />}
       {spec.kind === 'image' && <PictureSheet ym={spec.ym} onClose={done} />}
+      {spec.kind === 'top' && <TopSheet year={spec.year} onClose={done} />}
       {spec.kind === 'film' && <FilmSheet film={spec.film} onClose={done} />}
       {spec.kind === 'marks' && <MarkList verdict={spec.verdict} onClose={done} />}
       {spec.kind === 'watcha' && <Watcha onClose={done} />}

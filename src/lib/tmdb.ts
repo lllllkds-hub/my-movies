@@ -1,5 +1,6 @@
 import { addDays, today } from './dates';
 import type { Film } from './suggest';
+import { openedIn } from './top';
 import type { Actor, Movie } from './types';
 
 const API = 'https://api.themoviedb.org/3';
@@ -219,6 +220,23 @@ export async function movieDirectors(films: number[], key: string, names: Map<nu
   });
   await learnNames([...found.values()].flat(), key, names, atOnce);
   return new Map([...found].map(([id, people]) => [id, people.map((p) => toActor(p, names))]));
+}
+
+interface RawReleases {
+  results: { iso_3166_1: string; release_dates: { type: number; release_date: string }[] }[];
+}
+
+/** The year in which these films opened in Korea. Null for those of which TMDB does not know it. */
+export async function movieOpenings(films: number[], key: string, atOnce: number): Promise<Map<number, number | null>> {
+  const found = new Map<number, number | null>();
+  await eachOf(films, atOnce, async (id) => {
+    const r = await patiently(() => get<RawReleases>(`/movie/${id}/release_dates`, {}, key)).catch(orNothing);
+    const releases = (r?.results ?? []).flatMap((c) =>
+      c.release_dates.map((d) => ({ country: c.iso_3166_1, kind: d.type, day: d.release_date.slice(0, 10) })),
+    );
+    found.set(id, openedIn(releases));
+  });
+  return found;
 }
 
 /** A film or person that TMDB took out must not hold up the others. */

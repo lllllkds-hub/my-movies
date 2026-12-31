@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight, Pencil, Plus, Search, Star, Ticket, Trash2, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { directors } from '../data/people';
+import { directors } from '../data/lookups';
 import { data, removeEntry, usePhoto } from '../data/store';
 import { actors } from '../lib/cast';
 import { dayOf, longDate, monthNo, monthOf, WEEKDAYS, weekdayOf } from '../lib/dates';

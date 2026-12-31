@@ -1,13 +1,11 @@
-import { ChevronRight, Download, Play, Share, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { APP_NAME, PREVIEW } from '../config';
+import { ChevronRight, Play } from 'lucide-react';
+import { useMemo } from 'react';
 import { monthNo, monthOf } from '../lib/dates';
-import { notify } from '../lib/notice';
 import { hours, inYear, summarize } from '../lib/stats';
 import type { Entry } from '../lib/types';
-import { Button, Empty, IconButton, Poster } from './parts';
-import { SheetHead } from './Sheet';
+import { Empty, Poster } from './parts';
 import { openSheet, ui, useSeen } from './state';
+import { TopCard } from './Top';
 
 export function Wrap() {
   const year = ui.use((s) => s.year);
@@ -45,6 +43,8 @@ export function Wrap() {
             </span>
           </button>
 
+          <TopCard year={year} />
+
           <section className="months-list">
             <h2>월말 결산</h2>
             <div className="group-box">
@@ -70,93 +70,5 @@ export function Wrap() {
         </>
       )}
     </main>
-  );
-}
-
-export type YearPicture = 'ticket' | 'wall' | 'credits';
-type PictureSpec = { kind: 'month'; ym: string } | { kind: YearPicture; year: number };
-type Picture = { url: string; file: File };
-
-const PICTURE_NAME = { ticket: '티켓', wall: '포스터', credits: '크레딧' };
-
-/** Draws a picture to share or save. One that was drawn before is kept while the records stay the same. */
-export function usePicture(spec: PictureSpec): Picture | 'failed' | null {
-  const entries = useSeen();
-  const name = spec.kind === 'month' ? spec.ym : `${spec.year}_${PICTURE_NAME[spec.kind]}`;
-  const [made, setMade] = useState<{ of: Entry[]; pics: Record<string, Picture | 'failed'> }>({ of: entries, pics: {} });
-  const pic = made.of === entries ? (made.pics[name] ?? null) : null;
-  useEffect(() => {
-    if (pic) return;
-    let live = true;
-    void (async () => {
-      let got: Picture | 'failed' = 'failed';
-      try {
-        const draw = await import('../images/draw');
-        const canvas = await (spec.kind === 'month' ? draw.drawMonth(entries, spec.ym) : draw.drawYear[spec.kind](entries, spec.year));
-        const blob = await draw.toPng(canvas);
-        got = { url: URL.createObjectURL(blob), file: new File([blob], `${APP_NAME}_${name}.png`, { type: 'image/png' }) };
-      } catch (e) {
-        console.error(e);
-      }
-      if (live) setMade((m) => ({ of: entries, pics: { ...(m.of === entries && m.pics), [name]: got } }));
-      else if (got !== 'failed') URL.revokeObjectURL(got.url);
-    })();
-    return () => {
-      live = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [entries, name, pic]);
-  const all = useRef(made);
-  all.current = made;
-  useEffect(() => () => Object.values(all.current.pics).forEach((p) => p !== 'failed' && URL.revokeObjectURL(p.url)), []);
-  return pic;
-}
-
-export function PictureActions({ pic }: { pic: ReturnType<typeof usePicture> }) {
-  const ready = pic && pic !== 'failed' ? pic : null;
-  const share = async () => {
-    if (!ready) return;
-    if (PREVIEW) return notify('미리보기에서는 공유할 수 없어요. 실제 앱에서는 카카오톡 등으로 바로 보낼 수 있어요.');
-    try {
-      await navigator.share({ files: [ready.file] });
-    } catch (e) {
-      if ((e as Error).name !== 'AbortError') notify('공유 창을 열지 못했어요. 이미지로 저장한 뒤 보내 주세요.');
-    }
-  };
-  const save = async () => {
-    if (!ready) return;
-    if (PREVIEW) return notify('미리보기에서는 저장할 수 없어요. 실제 앱에서는 이미지 파일로 저장돼요.');
-    const { download } = await import('../images/draw');
-    download(ready.file, ready.file.name);
-    notify('이미지를 저장했어요');
-  };
-  const sharing = PREVIEW || (!!ready && !!navigator.canShare?.({ files: [ready.file] }));
-  return (
-    <div className="picture-actions">
-      {sharing && (
-        <Button look="fill" disabled={!ready} onClick={() => void share()}>
-          <Share aria-hidden="true" />
-          공유
-        </Button>
-      )}
-      <Button look={sharing ? 'soft' : 'fill'} disabled={!ready} onClick={() => void save()}>
-        <Download aria-hidden="true" />
-        이미지 저장
-      </Button>
-    </div>
-  );
-}
-
-export function PictureSheet({ ym, onClose }: { ym: string; onClose: () => void }) {
-  const pic = usePicture({ kind: 'month', ym });
-  const label = `${ym.slice(0, 4)}년 ${monthNo(ym)}월 결산`;
-  return (
-    <>
-      <SheetHead title={label} right={<IconButton label="닫기" className="round" onClick={onClose}><X /></IconButton>} />
-      <div className="picture">
-        {pic === 'failed' ? <p className="reading-note">이미지를 만들지 못했어요. 인터넷 연결을 확인하고 다시 열어 주세요.</p> : pic ? <img src={pic.url} alt={label} /> : <span className="picture-wait" role="status" aria-label="이미지를 만들고 있어요" />}
-      </div>
-      <PictureActions pic={pic} />
-    </>
   );
 }

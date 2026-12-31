@@ -122,6 +122,7 @@ input[type='search']::-webkit-search-cancel-button {
   .group-box,
   .card,
   .year-card,
+  .picture.long img,
   .panel,
   .wide .calendar,
   .hits,
@@ -2584,10 +2585,98 @@ progress::-webkit-progress-value {
 .wide .year-card-wall .poster {
   width: 98px;
 }
-.months-list h2 {
+.months-list h2,
+.shelf-head {
   padding: 24px 4px 10px;
+}
+.months-list h2,
+.shelf-head h2 {
   font-size: 20px;
   font-weight: 700;
+}
+.shelf-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.shelf-head p {
+  font-size: 14px;
+  color: var(--ink-2);
+}
+.shelf-head .btn {
+  height: 28px;
+  font-size: 15px;
+}
+/* The films of a ranking, each with a button to take it out or put it back. */
+.entry-row.choice {
+  grid-template-columns: 26px 46px minmax(0, 1fr);
+}
+.entry-row.choice::before {
+  left: 112px !important;
+}
+.choice > svg {
+  width: 26px;
+  height: 26px;
+  fill: var(--red);
+  stroke: #fff;
+}
+.choice > .lucide-circle-plus {
+  fill: #34c759;
+}
+/* A row of posters that runs out of the page on both sides. */
+.shelf {
+  --edge: 16px;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 108px;
+  gap: 12px;
+  margin: 0 calc(-1 * var(--edge));
+  padding: 1px var(--edge) 2px;
+  overflow-x: auto;
+  scroll-padding: var(--edge);
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+}
+.shelf li {
+  scroll-snap-align: start;
+}
+.shelf button {
+  display: grid;
+  justify-items: start;
+  gap: 5px;
+  width: 100%;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: left;
+}
+.shelf button:active {
+  opacity: 0.6;
+}
+.shelf .poster {
+  margin-bottom: 2px;
+  border-radius: 12px;
+}
+.shelf button > span:not(.poster, .stars) {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.shelf b {
+  font-weight: 700;
+  color: var(--red);
+}
+.wide .shelf {
+  --edge: 24px;
+  grid-auto-columns: 124px;
+}
+/* A mouse does not scroll sideways, so all ten fit on a computer. */
+@media (min-width: 1128px) {
+  .wide .shelf {
+    grid-auto-columns: calc((100% - 9 * 12px) / 10);
+  }
 }
 .month-row {
   position: relative;
@@ -2654,6 +2743,24 @@ progress::-webkit-progress-value {
 .picture-wait {
   height: 100%;
   background: var(--card);
+}
+.picture.long {
+  display: block;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 12px;
+}
+.picture.long > :not(p) {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: none;
+}
+.picture.long img {
+  aspect-ratio: auto;
+}
+.long .picture-wait {
+  aspect-ratio: 9 / 16;
 }
 .picture-actions {
   display: flex;

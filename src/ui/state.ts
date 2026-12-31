@@ -31,6 +31,7 @@ export type SheetSpec =
   | { kind: 'find' }
   | { kind: 'settings' }
   | { kind: 'image'; ym: string }
+  | { kind: 'top'; year: number }
   | { kind: 'story'; year: number }
   | { kind: 'ticket'; entry: Entry }
   | { kind: 'actor'; actor: Actor }
@@ -66,6 +67,12 @@ export function useSeen() {
   const entries = data.use((s) => s.entries);
   const today = ui.use((s) => s.today);
   return useMemo(() => entries.filter((e) => e.date <= today), [entries, today]);
+}
+
+/** The newest record of each film that has one, by TMDB number. */
+export function useRecorded() {
+  const seen = useSeen();
+  return useMemo(() => new Map([...seen].sort((a, b) => a.date.localeCompare(b.date)).map((e) => [e.movie.tmdbId, e])), [seen]);
 }
 
 /** The month where the calendar ends: this one, or a later one that has a booked film. */
@@ -109,6 +116,13 @@ export function openEntry(e: Entry) {
   const { tab, sel } = ui.get();
   const there = sel && tab !== 'calendar';
   ui.set({ sel: { day: e.date, id: e.id }, ...(!there && { tab: 'calendar', month: monthOf(e.date) }) });
+}
+
+/** Shows a film I have seen above everything that is open: its record, or its page when it is not in the calendar. */
+export function openSeen(movie: Movie, entry?: Entry) {
+  if (entry) return ui.set({ sel: { day: entry.date, id: entry.id } });
+  const { vote = 0, votes = 0 } = data.get().marks?.[movie.tmdbId!] ?? {};
+  openSheet({ kind: 'film', film: { movie, vote, votes } });
 }
 
 const DRAFTS = 'draft';

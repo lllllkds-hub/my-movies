@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { photoUrl } from '../data/store';
 import { posterUrl } from '../lib/tmdb';
 import { toneOf, type Tone } from '../lib/tone';
-import { photoId, type Entry } from '../lib/types';
+import { photoId, type Entry, type Movie } from '../lib/types';
 import { titleHue } from '../ui/parts';
 
 const loadImage = (src: string | null) =>
@@ -16,10 +16,10 @@ const loadImage = (src: string | null) =>
     i.src = src;
   });
 
-/** The poster of a record, its own photo first; null when it has none or cannot be loaded. */
-export async function posterImage(entry: Entry, size: 'w342' | 'w500' = 'w342') {
-  const own = entry.cover ? await photoUrl(photoId(entry.id, 'cover'), entry.updatedAt).catch(() => null) : null;
-  return loadImage(own ?? posterUrl(entry.movie.poster, size));
+/** The poster of a film, the photo that its record has instead first; null when there is none or it cannot be loaded. */
+export async function posterImage({ movie, entry }: { movie: Movie; entry?: Entry }, size: 'w342' | 'w500' = 'w342') {
+  const own = entry?.cover ? await photoUrl(photoId(entry.id, 'cover'), entry.updatedAt).catch(() => null) : null;
+  return loadImage(own ?? posterUrl(movie.poster, size));
 }
 
 const tones = new Map<string, Tone>();
@@ -30,7 +30,7 @@ const plain = (e: Entry): Tone => ({ h: titleHue(e.movie.title), c: 0.07 });
 export async function readTone(entry: Entry): Promise<Tone> {
   const known = tones.get(toneKey(entry));
   if (known) return known;
-  const img = await posterImage(entry);
+  const img = await posterImage({ movie: entry.movie, entry });
   if (!img) return plain(entry);
   const c = new OffscreenCanvas(24, 36);
   const ctx = c.getContext('2d', { willReadFrequently: true })!;

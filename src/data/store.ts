@@ -97,7 +97,8 @@ const loadedMarks = () =>
 async function moveUp(device: DeviceRepo, to: Repo, existing: Entry[], allSent: () => Promise<void>) {
   const mine = await device.read();
   const settings = data.get().settings;
-  if (mine.settings.tmdbKey && !settings.tmdbKey) await to.saveSettings({ ...settings, tmdbKey: mine.settings.tmdbKey });
+  // What the account has already stays as it is.
+  if (Object.keys(mine.settings).some((k) => !(k in settings))) await to.saveSettings({ ...mine.settings, ...settings });
   const said = Object.keys(mine.marks).length > 0;
   if (!mine.entries.length && !said) return;
   const moved = await mergeInto({ ...mine, photo: (id) => device.photo(id) }, to, existing);
@@ -145,14 +146,15 @@ export async function signOut() {
   );
   if (!ok) return;
   stop();
-  local.close(ADVICE, DIRECTORS);
+  local.close(ADVICE, DIRECTORS, OPENINGS);
   await cloud.leave();
   location.reload();
 }
 
-/** Where `suggest.ts` and `people.ts` keep TMDB's answers, which tell what was watched here. */
+/** Where `suggest.ts` and `lookups.ts` keep TMDB's answers, which tell what was watched here. */
 export const ADVICE = 'advice';
 export const DIRECTORS = 'directors';
+export const OPENINGS = 'openings';
 
 /** A form opened before the cast was known, or a film recorded once more, takes it from the records. */
 function withCast(e: Entry): Entry {
@@ -178,6 +180,12 @@ export async function saveEntry(entry: Entry, edits: PhotoEdits = {}) {
 export const saveMany = (entries: Entry[], photos?: PhotoWrites) => repo.save(entries.map(withCast), photos);
 export const removeEntry = (e: Entry) => repo.remove(e);
 export const saveSettings = (s: Settings) => repo.saveSettings(s);
+/** Keeps a film out of the ten best of its year, or lets it in again. */
+export function leaveOut(film: number, out: boolean) {
+  const { settings } = data.get();
+  const others = (settings.leftOut ?? []).filter((id) => id !== film);
+  saveSettings({ ...settings, leftOut: out ? [...others, film] : others }).catch(trouble);
+}
 export const saveMarks = (changes: Record<string, Mark | null>) => repo.saveMarks(changes);
 export const readPhoto = (id: string) => repo.photo(id);
 

@@ -3,7 +3,7 @@ import { monthNo, shortDate, WEEKDAYS } from '../lib/dates';
 import { fitGrid } from '../lib/grid';
 import { recap } from '../lib/recap';
 import { hours, inMonth, inYear, score, summarize } from '../lib/stats';
-import type { Entry } from '../lib/types';
+import type { Entry, Movie } from '../lib/types';
 import { titleHue } from '../ui/parts';
 import { posterImage } from './load';
 
@@ -19,12 +19,13 @@ const STAR_PATH =
   'M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z';
 
 type Ctx = CanvasRenderingContext2D;
-type Pic = { entry: Entry; img: HTMLImageElement | null };
+type Pic = { movie: Movie; img: HTMLImageElement | null };
 
 const font = (size: number, weight = 400) => `${weight} ${size}px "Pretendard Variable", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif`;
 
-const loadPics = (entries: Entry[], big = false): Promise<Pic[]> =>
-  Promise.all(entries.map(async (entry) => ({ entry, img: await posterImage(entry, big ? 'w500' : 'w342') })));
+const loadPics = (films: { movie: Movie; entry?: Entry }[], big = false): Promise<Pic[]> =>
+  Promise.all(films.map(async (f) => ({ movie: f.movie, img: await posterImage(f, big ? 'w500' : 'w342') })));
+const recordPics = (entries: Entry[], big = false) => loadPics(entries.map((entry) => ({ movie: entry.movie, entry })), big);
 
 function say(ctx: Ctx, text: string, x: number, y: number, size: number, weight = 400, colour = INK, align: CanvasTextAlign = 'left') {
   ctx.font = font(size, weight);
@@ -68,7 +69,7 @@ function wrap(ctx: Ctx, text: string, max: number, lines: number, size: number, 
   return [...out.slice(0, lines - 1), `${last.trimEnd()}…`];
 }
 
-function poster(ctx: Ctx, { entry, img }: Pic, x: number, y: number, w: number) {
+function poster(ctx: Ctx, { movie, img }: Pic, x: number, y: number, w: number) {
   const h = w * 1.5;
   const r = Math.min(18, w * 0.06);
   ctx.save();
@@ -80,10 +81,10 @@ function poster(ctx: Ctx, { entry, img }: Pic, x: number, y: number, w: number) 
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(img, x + (w - img.width * k) / 2, y + (h - img.height * k) / 2, img.width * k, img.height * k);
   } else {
-    ctx.fillStyle = `hsl(${titleHue(entry.movie.title)} 22% 38%)`;
+    ctx.fillStyle = `hsl(${titleHue(movie.title)} 22% 38%)`;
     ctx.fillRect(x, y, w, h);
     const size = w * 0.13;
-    wrap(ctx, entry.movie.title, w * 0.8, 4, size, 600).forEach((l, i) => say(ctx, l, x + w * 0.1, y + w * 0.24 + i * size * 1.3, size, 600, '#fff'));
+    wrap(ctx, movie.title, w * 0.8, 4, size, 600).forEach((l, i) => say(ctx, l, x + w * 0.1, y + w * 0.24 + i * size * 1.3, size, 600, '#fff'));
   }
   ctx.restore();
   ctx.strokeStyle = 'rgba(0,0,0,.08)';
@@ -114,13 +115,13 @@ function star(ctx: Ctx, x: number, y: number, size: number, colour: string) {
   ctx.restore();
 }
 
-function stars(ctx: Ctx, value: number, x: number, y: number, size: number) {
+function stars(ctx: Ctx, value: number, x: number, y: number, size: number, off = LINE) {
   const path = new Path2D(STAR_PATH);
   for (let i = 0; i < 5; i++) {
     ctx.save();
     ctx.translate(x + i * size * 1.06, y);
     ctx.scale(size / 24, size / 24);
-    ctx.fillStyle = LINE;
+    ctx.fillStyle = off;
     ctx.fill(path);
     ctx.beginPath();
     ctx.rect(0, 0, 24 * Math.max(0, Math.min(1, value - i)), 24);
@@ -155,7 +156,7 @@ function figure(ctx: Ctx, value: string, unit: string, x: number, y: number, siz
 export async function drawMonth(all: Entry[], ym: string): Promise<HTMLCanvasElement> {
   const entries = inMonth(all, ym);
   const sum = summarize(entries);
-  const [{ c, ctx }, pics] = await Promise.all([sheet(), loadPics(entries, entries.length <= 4)]);
+  const [{ c, ctx }, pics] = await Promise.all([sheet(), recordPics(entries, entries.length <= 4)]);
 
   say(ctx, `${ym.slice(0, 4)}년`, PAD, 142, 40, 600, SOFT);
   say(ctx, `${monthNo(ym)}월`, PAD - 4, 262, 124, 800);
@@ -196,7 +197,7 @@ async function drawTicket(all: Entry[], year: number) {
   const r = recap(all, year, `${year}-12-31`);
   const { sum } = r;
   const front = r.best ?? r.top[0] ?? r.list.at(-1)!;
-  const [{ c, ctx }, [pic]] = await Promise.all([sheet(TALL, RED), loadPics([front], true)]);
+  const [{ c, ctx }, [pic]] = await Promise.all([sheet(TALL, RED), recordPics([front], true)]);
   const x = 80;
   const y = 130;
   const w = W - x * 2;
@@ -300,7 +301,7 @@ async function drawTicket(all: Entry[], year: number) {
 async function drawWall(all: Entry[], year: number) {
   const entries = inYear(all, year);
   const sum = summarize(entries);
-  const [{ c, ctx }, pics] = await Promise.all([sheet(), loadPics(entries)]);
+  const [{ c, ctx }, pics] = await Promise.all([sheet(), recordPics(entries)]);
   say(ctx, `${year}`, PAD - 6, 196, 150, 800);
   say(ctx, APP_NAME, W - PAD, 120, 34, 600, SOFT, 'right');
   say(ctx, [`영화 ${sum.count}편`, sum.minutes && hours(sum.minutes)].filter(Boolean).join(', '), W - PAD, 190, 42, 700, INK, 'right');
@@ -342,6 +343,90 @@ async function drawCredits(all: Entry[], year: number) {
   });
   say(ctx, [`${sum.count}편`, sum.minutes && `${sum.minutes.toLocaleString('ko')}분`].filter(Boolean).join(', '), W / 2, height - 140, 40, 700, '#fff', 'center');
   say(ctx, APP_NAME, W / 2, height - 84, 30, 500, grey, 'center');
+  return c;
+}
+
+export interface TopFilm {
+  movie: Movie;
+  stars: number;
+  /** Who directed it. */
+  by: string;
+  entry?: Entry;
+}
+
+/** The best films of a year: the first one large, on the colours of its poster, the others in rows of three. */
+export async function drawTop(films: TopFilm[], year: number): Promise<HTMLCanvasElement> {
+  const side = 56;
+  const gap = 22;
+  const cell = (W - side * 2 - gap * 2) / 3;
+  const top = 216;
+  const tall = 330;
+  const row = 436;
+  const pw = 205;
+  const ph = pw * 1.5;
+  const height = top + tall + 66 + Math.ceil((films.length - 1) / 3) * row;
+  const [{ c, ctx }, pics] = await Promise.all([sheet(height, '#f2f2f7'), loadPics(films, true)]);
+  /** One line, set smaller before it is cut. */
+  const line = (text: string, x: number, y: number, max: number, size: number, weight: number, colour: string) => {
+    const s = Math.max(size * 0.8, fit(ctx, text, max, size, weight));
+    say(ctx, wrap(ctx, text, max, 1, s, weight)[0] ?? '', x, y, s, weight, colour);
+  };
+
+  say(ctx, `${year}년 개봉작`, side + 2, 92, 34, 600, SOFT);
+  say(ctx, `내 별점 TOP ${films.length}`, side - 3, 180, 84, 800);
+  say(ctx, APP_NAME, W - side, 180, 34, 600, SOFT, 'right');
+
+  const [best, ...others] = films;
+  const [{ img }] = pics as [Pic];
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(side, top, W - side * 2, tall, 36);
+  ctx.clip();
+  ctx.fillStyle = `hsl(${titleHue(best!.movie.title)} 22% 38%)`;
+  ctx.fillRect(side, top, W - side * 2, tall);
+  if (img) {
+    // Made tiny and large again, nothing is left of a poster but its colours.
+    let from: CanvasImageSource = img;
+    for (const [w, h] of [[24, 36], [6, 9], [48, 72], [384, 576]] as const) {
+      const small = new OffscreenCanvas(w, h);
+      const s = small.getContext('2d')!;
+      s.imageSmoothingQuality = 'high';
+      s.drawImage(from, 0, 0, w, h);
+      from = small;
+    }
+    const w = W - side * 2;
+    ctx.drawImage(from, side, top + tall / 2 - w * 0.75, w, w * 1.5);
+  }
+  ctx.fillStyle = 'rgba(0,0,0,.52)';
+  ctx.fillRect(side, top, W - side * 2, tall);
+  ctx.restore();
+  poster(ctx, pics[0]!, side + 28, top + 28, (tall - 56) / 1.5);
+
+  const left = side + 28 + (tall - 56) / 1.5 + 38;
+  const room = W - side - 40 - left;
+  const big = wrap(ctx, best!.movie.title, room - 52, 2, 64, 800).length > 1 ? 52 : 64;
+  const lines = wrap(ctx, best!.movie.title, room - big * 0.8, 2, big, 800);
+  let y = top + tall / 2 - (lines.length * big * 1.18 + 44 + 62) / 2 + big * 0.92;
+  say(ctx, '1', left, y, big, 800, '#fff');
+  lines.forEach((l, i) => say(ctx, l, left + big * 0.8, y + i * big * 1.18, big, 800, '#fff'));
+  y += (lines.length - 1) * big * 1.18 + 48;
+  line(best!.by, left, y, room, 31, 500, 'rgba(255,255,255,.86)');
+  stars(ctx, best!.stars, left, y + 26, 38, 'rgba(255,255,255,.32)');
+  say(ctx, score(best!.stars), left + 38 * 5.3 + 14, y + 58, 38, 700, '#fff');
+
+  others.forEach((f, i) => {
+    const x = side + (i % 3) * (cell + gap);
+    const cy = top + tall + 44 + Math.floor(i / 3) * row;
+    poster(ctx, pics[i + 1]!, x, cy, pw);
+    // Its place and my stars stand beside the poster.
+    const tx = x + pw + 16;
+    const place = `${i + 2}`;
+    say(ctx, place, tx - 3, cy + ph - 46, fit(ctx, place, cell - pw - 14, 88, 800), 800, RED);
+    star(ctx, tx - 1, cy + ph - 28, 28, STAR);
+    say(ctx, score(f.stars), tx + 33, cy + ph - 4, 29, 700);
+    line(f.movie.title, x, cy + ph + 46, cell, 34, 700, INK);
+    line(f.by, x, cy + ph + 84, cell, 28, 400, SOFT);
+  });
   return c;
 }
 

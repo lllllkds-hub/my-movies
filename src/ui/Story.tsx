@@ -1,7 +1,7 @@
 import { X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import '../story.css';
-import { directors } from '../data/people';
+import { directors } from '../data/lookups';
 import { posterImage, useTones } from '../images/load';
 import { recap, type Recap } from '../lib/recap';
 import { posterUrl } from '../lib/tmdb';
@@ -91,7 +91,7 @@ export function Story({ year, open, onClose, onGone }: { year: number; open: boo
   // The pages with one large poster should not begin with an empty one.
   useEffect(() => {
     for (const m of r.cast.slice(0, 6)) new Image().src = posterUrl(m.actor.photo, 'h632') ?? '';
-    for (const e of [r.list[0]!, ...r.top.slice(0, 12)]) void posterImage(e, 'w500');
+    for (const e of [r.list[0]!, ...r.top.slice(0, 12)]) void posterImage({ movie: e.movie, entry: e }, 'w500');
   }, [r]);
   // On the window, because the button that had the focus may be gone after a film is chosen.
   useEffect(() => {
