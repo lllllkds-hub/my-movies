@@ -16,10 +16,13 @@ const loadImage = (src: string | null) =>
     i.src = src;
   });
 
-/** The poster of a film, the photo that its record has instead first; null when there is none or it cannot be loaded. */
-export async function posterImage({ movie, entry }: { movie: Movie; entry?: Entry }, size: 'w342' | 'w500' = 'w342') {
+/**
+ * The poster of a film, the photo that its record has instead first; null when there is none or it cannot be loaded.
+ * `art` is another poster of the film that is to be used if it can.
+ */
+export async function posterImage({ movie, entry }: { movie: Movie; entry?: Entry }, size: 'w342' | 'w500' = 'w342', art?: string) {
   const own = entry?.cover ? await photoUrl(photoId(entry.id, 'cover'), entry.updatedAt).catch(() => null) : null;
-  return loadImage(own ?? posterUrl(movie.poster, size));
+  return (!own && art && (await loadImage(posterUrl(art, size)))) || loadImage(own ?? posterUrl(movie.poster, size));
 }
 
 const tones = new Map<string, Tone>();

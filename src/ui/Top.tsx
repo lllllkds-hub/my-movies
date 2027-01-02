@@ -9,7 +9,7 @@ import { score } from '../lib/stats';
 import type { Given } from '../lib/suggest';
 import { PLACES, topTen } from '../lib/top';
 import { Games } from './Cup';
-import { Button, Group, Poster, Stars, useBarColour } from './parts';
+import { Button, Group, Poster, Stars, useBarColour, useWide } from './parts';
 import { StoryPicture } from './Picture';
 import { Close, Sheet, SheetHead } from './Sheet';
 import { openSeen, openSheet, useRecorded, useSeen } from './state';
@@ -193,7 +193,7 @@ export function Top({ year, list, open, onClose, onGone }: { year: number; list?
     [ranked, recorded],
   );
   const inStory = page === 'picture' && shown.length > 0;
-  useBarColour('#000000', open && inStory);
+  useBarColour(useWide() ? '#f2f2f7' : '#ffffff', open && inStory);
   const done = (cup: Cup, order: number[]) => {
     rank(year, [...order, ...ids(films).filter((id) => !order.includes(id))]);
     keepCup(year, null);

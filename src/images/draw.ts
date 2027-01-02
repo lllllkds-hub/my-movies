@@ -1,11 +1,14 @@
 import { APP_NAME } from '../config';
+import { tapesOf } from '../data/tapes';
 import { monthNo, shortDate, WEEKDAYS } from '../lib/dates';
 import { fitGrid } from '../lib/grid';
 import { recap } from '../lib/recap';
 import { hours, inMonth, inYear, score, summarize } from '../lib/stats';
+import { lettersOf } from '../lib/tapes';
 import type { Entry, Movie } from '../lib/types';
 import { titleHue } from '../ui/parts';
 import { posterImage } from './load';
+import { drawTapes, type TapeFilm } from './tape';
 
 const W = 1080;
 const H = 1350;
@@ -15,6 +18,7 @@ const SOFT = '#6c6c70';
 const LINE = '#e5e5ea';
 const STAR = '#ff9500';
 const RED = '#e9152d';
+const PINK = '#e8709c';
 const STAR_PATH =
   'M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z';
 
@@ -351,128 +355,50 @@ export interface TopFilm {
   entry?: Entry;
 }
 
-/** Instagram lays the profile and the answer box over so much of a story, above and below. */
-const COVERED = 250;
+/** The best films of a year as a story: their video tapes side by side on white, and below them the titles in two columns. */
+export async function drawTop(films: TopFilm[], year: number): Promise<HTMLCanvasElement> {
+  const [{ c, ctx }, tapes] = await Promise.all([sheet(TALL), loadTapes(films)]);
+  const n = films.length;
+  const gap = 7;
+  const tape = Math.min(124, (W - 2 * 66 - (n - 1) * gap) / n);
+  const long = tape * (n > 7 ? 6.5 : 5.8);
+  const step = tape + gap;
+  const side = (W - n * step + gap) / 2;
 
-/** Nothing but the colours of a poster, strong, and dark enough for white text. */
-function colours(img: CanvasImageSource) {
-  // Made tiny and large again, its shapes are gone.
-  const sized = (from: CanvasImageSource, w: number, h: number) => {
-    const c = new OffscreenCanvas(w, h);
-    const ctx = c.getContext('2d', { willReadFrequently: true })!;
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(from, 0, 0, w, h);
-    return { c, ctx };
-  };
-  const tiny = sized(sized(img, 24, 36).c, 6, 9);
-  const area = tiny.ctx.getImageData(0, 0, 6, 9);
-  const px = area.data;
-  const light = (i: number) => 0.3 * px[i]! + 0.59 * px[i + 1]! + 0.11 * px[i + 2]!;
-  let brightest = 1;
-  for (let i = 0; i < px.length; i += 4) brightest = Math.max(brightest, light(i));
-  const dim = Math.min(0.7, 84 / brightest);
-  for (let i = 0; i < px.length; i += 4) {
-    const l = light(i);
-    for (let k = i; k < i + 3; k++) px[k] = (l + (px[k]! - l) * 1.5) * dim;
-  }
-  tiny.ctx.putImageData(area, 0, 0);
-  return sized(sized(tiny.c, 48, 72).c, 384, 576).c;
+  // Up to six titles stand in one column. The second one begins below the first tape that it names.
+  const split = n > 6 ? Math.ceil(n / 2) : n;
+  const names = films.map((f, i) => `${i + 1}) ${f.movie.title}`);
+  const room = split < n ? split * step - 24 : W - 2 * 90;
+  const size = Math.max(31, Math.min(...names.map((t) => fit(ctx, t, room, 40, 600))));
+  const line = size * 1.7;
+  const left = split < n ? side : Math.max(90, Math.min(side, (W - Math.max(...names.map((t) => width(ctx, t, size, 600)))) / 2));
+
+  const head = 66;
+  const space = 94;
+  const used = head * 0.74 + space + long + space + (split - 1) * line + size * 0.74;
+  let y = (TALL - used) / 2 + head * 0.74;
+  const [a, b] = [`${year}년 영화 `, `TOP ${n}`];
+  const start = (W - width(ctx, a + b, head, 800)) / 2;
+  say(ctx, a, start, y, head, 800);
+  say(ctx, b, start + width(ctx, a, head, 800), y, head, 800, PINK);
+  y += space;
+  await drawTapes(ctx, tapes, side, y, tape, long, gap);
+  y += long + space + size * 0.74;
+  names.forEach((t, i) => say(ctx, wrap(ctx, t, room, 1, size, 600)[0]!, left + (i < split ? 0 : split * step), y + (i % split) * line, size, 600, '#2c2c2e'));
+  return c;
 }
 
-/** The best films of a year as a story, on the colours of the first poster: the first film large, the last ones small. */
-export async function drawTop(films: TopFilm[], year: number): Promise<HTMLCanvasElement> {
-  const [{ c, ctx }, pics] = await Promise.all([sheet(TALL, '#1c1c1e'), loadPics(films, true)]);
-  const [first, ...others] = films;
-  const side = 60;
-  const wide = W - side * 2;
-
-  const { img } = pics[0]!;
-  if (img) {
-    const w = (TALL * 2) / 3;
-    ctx.drawImage(colours(img), (W - w) / 2, 0, w, TALL);
-  } else {
-    ctx.fillStyle = `hsl(${titleHue(first!.movie.title)} 22% 26%)`;
-    ctx.fillRect(0, 0, W, TALL);
-  }
-
-  // The others stand in one or two rows below the first, each row a little smaller than the one before.
-  const n = others.length;
-  const gap = 20;
-  const rows = (n > 5 ? [Math.floor(n / 2), Math.ceil(n / 2)] : n ? [n] : []).map((count, r) => {
-    const from = r ? Math.floor(n / 2) : 0;
-    const w = (wide - (count - 1) * gap) / count;
-    const size = count > 4 ? 27 : 31;
-    return { from, count, w, size };
-  });
-  const head = 126;
-  const room = TALL - COVERED * 2 - head;
-  const below = 44;
-  let cap = 330;
-  let tall = 0;
-  let plan: { from: number; count: number; w: number; size: number; titles: string[][]; h: number }[] = [];
-  // Two rows of three would be too tall: their posters shrink until the first film has enough room.
-  for (; ; cap -= 6) {
-    plan = rows.map((r) => {
-      const w = Math.min(r.w, cap);
-      const titles = others.slice(r.from, r.from + r.count).map((f) => wrap(ctx, f.movie.title, w, 2, r.size, 700));
-      return { ...r, w, titles, h: w * 1.5 + 14 + Math.max(...titles.map((t) => t.length)) * r.size * 1.24 };
-    });
-    tall = Math.min(640, room - plan.reduce((sum, r) => sum + below + r.h, 0));
-    if (tall >= 380 || cap < 160) break;
-  }
-  const used = head + tall + plan.reduce((sum, r) => sum + below + r.h, 0);
-  let y = COVERED + (TALL - COVERED * 2 - used) / 2;
-
-  say(ctx, `${year}년 영화 TOP ${films.length}`, side - 4, y + 72, 88, 800, '#fff');
-  y += head;
-
-  const lit = 'rgba(255,255,255,.22)';
-  const shade = (x: number, top: number, w: number) => {
-    ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,.4)';
-    ctx.shadowBlur = 40;
-    ctx.shadowOffsetY = 14;
-    ctx.beginPath();
-    ctx.roundRect(x, top, w, w * 1.5, Math.min(18, w * 0.06));
-    ctx.fill();
-    ctx.restore();
-  };
-
-  const pw = tall / 1.5;
-  shade(side, y, pw);
-  poster(ctx, pics[0]!, side, y, pw, lit);
-  const left = side + pw + 44;
-  const right = W - side - left;
-  const big = wrap(ctx, first!.movie.title, right, 3, 72, 800).length > 2 ? 56 : 72;
-  const lines = wrap(ctx, first!.movie.title, right, 3, big, 800);
-  const ty = y + tall - 10 - (lines.length - 1) * big * 1.16;
-  say(ctx, '1', left - 8, ty - big * 1.12, 190, 800, '#fff');
-  lines.forEach((l, i) => say(ctx, l, left, ty + i * big * 1.16, big, 800, '#fff'));
-  y += tall + below;
-
-  for (const { from, w, size, titles, h } of plan) {
-    titles.forEach((title, i) => {
-      const x = side + i * (w + gap);
-      const ph = w * 1.5;
-      shade(x, y, w);
-      poster(ctx, pics[from + i + 1]!, x, y, w, lit);
-      // The place stands on the foot of the poster, which is darkened for it.
-      ctx.save();
-      ctx.beginPath();
-      ctx.roundRect(x, y, w, ph, Math.min(18, w * 0.06));
-      ctx.clip();
-      const dark = ctx.createLinearGradient(0, y + ph * 0.52, 0, y + ph);
-      dark.addColorStop(0, 'rgba(0,0,0,0)');
-      dark.addColorStop(1, 'rgba(0,0,0,.78)');
-      ctx.fillStyle = dark;
-      ctx.fillRect(x, y, w, ph);
-      ctx.restore();
-      say(ctx, `${from + i + 2}`, x + w * 0.06, y + ph - w * 0.08, w * 0.42, 800, '#fff');
-      title.forEach((l, k) => say(ctx, l, x, y + ph + 14 + size * (0.88 + k * 1.24), size, 700, '#fff'));
-    });
-    y += h + below;
-  }
-  return c;
+/** The films as tapes: with the English title, or else the original one, and with a poster without words where there is one. */
+async function loadTapes(films: TopFilm[]): Promise<TapeFilm[]> {
+  const facts = await tapesOf(films.map((f) => f.movie.tmdbId));
+  return Promise.all(
+    films.map(async (film) => {
+      const { tmdbId, title, original, genres = [] } = film.movie;
+      const known = facts[tmdbId ?? ''];
+      const name = [known?.title, original].find((t) => t && lettersOf(t)) ?? title;
+      return { title: name, genres, img: await posterImage(film, 'w500', known?.art), hue: titleHue(title) };
+    }),
+  );
 }
 
 export const drawYear = { ticket: drawTicket, wall: drawWall, credits: drawCredits };

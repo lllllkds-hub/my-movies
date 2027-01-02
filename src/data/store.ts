@@ -146,15 +146,16 @@ export async function signOut() {
   );
   if (!ok) return;
   stop();
-  local.close(ADVICE, DIRECTORS, OPENINGS, CUPS);
+  local.close(ADVICE, DIRECTORS, OPENINGS, TAPES, CUPS);
   await cloud.leave();
   location.reload();
 }
 
-/** Where `suggest.ts` and `lookups.ts` keep TMDB's answers, which tell what was watched here. */
+/** Where `suggest.ts`, `lookups.ts` and `tapes.ts` keep TMDB's answers, which tell what was watched here. */
 export const ADVICE = 'advice';
 export const DIRECTORS = 'directors';
 export const OPENINGS = 'openings';
+export const TAPES = 'tapes';
 /** Where `cups.ts` keeps the games that are not finished. */
 export const CUPS = 'cups';
 

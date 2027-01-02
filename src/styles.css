@@ -2787,16 +2787,21 @@ progress::-webkit-progress-value {
   height: 48px;
   font-size: 16px;
 }
-/* A story as large as the screen. */
+/* A story as large as the screen. Its white goes on around it, unless there is room for it to lie on the page. */
 .s-top-story .sheet-body {
-  background: #000;
+  background: #fff;
+}
+@media (min-width: 700px) {
+  .s-top-story .sheet-body {
+    background: var(--bg);
+  }
 }
 .top-story {
   position: relative;
   width: min(100vw, 100dvh * 9 / 16);
   aspect-ratio: 9 / 16;
   margin: auto;
-  color: #fff;
+  background: #fff;
 }
 .top-story > img,
 .top-story > .picture-wait {
@@ -2804,8 +2809,11 @@ progress::-webkit-progress-value {
   width: 100%;
   height: 100%;
 }
+/* Blank tapes, where the picture is going to show them. */
 .top-story > .picture-wait {
-  background: #1c1c1e;
+  border-radius: 0;
+  box-shadow: none;
+  background: repeating-linear-gradient(90deg, var(--bg) 0 9.33%, transparent 0 10.07%) 50% 41.6% / 87.8% 30% no-repeat;
 }
 .top-story > .reading-note {
   position: absolute;
@@ -2825,12 +2833,6 @@ progress::-webkit-progress-value {
 }
 .top-story .picture-actions .btn {
   height: 44px;
-}
-.top-story .btn.soft,
-.top-story .icon-btn {
-  background: rgb(120 120 128 / 0.42);
-  color: #fff;
-  backdrop-filter: blur(20px);
 }
 .top-story .icon-btn {
   width: 36px;

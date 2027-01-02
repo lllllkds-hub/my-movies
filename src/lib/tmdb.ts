@@ -192,6 +192,23 @@ export async function moviePosters(id: number, key: string, signal?: AbortSignal
   return posters.sort((a, b) => rank(a) - rank(b)).map((p) => p.file_path);
 }
 
+/** What stands on the video tape of a film. A part is missing when TMDB does not have it. */
+export interface TapeFacts {
+  /** The English title. */
+  title?: string;
+  /** A poster without words. */
+  art?: string;
+}
+
+export async function tapeFacts(id: number, key: string, signal?: AbortSignal): Promise<TapeFacts> {
+  if (await sample()) return {};
+  const m = await get<RawMovie & { images?: { posters: RawPoster[] } }>(
+    `/movie/${id}`, { language: 'en-US', append_to_response: 'images', include_image_language: 'null' }, key, signal,
+  );
+  const art = m.images?.posters.find((p) => !p.iso_639_1)?.file_path;
+  return { ...(m.title && { title: m.title }), ...(art && { art }) };
+}
+
 /**
  * The Korean name among a person's other names. TMDB gives it by itself only for those who have a Korean page.
  * "Steven Yeun" is also "연상엽", but known as "스티븐 연": the one with as many words comes first.
@@ -240,7 +257,7 @@ export async function movieOpenings(films: number[], key: string, atOnce: number
 }
 
 /** A film or person that TMDB took out must not hold up the others. */
-const orNothing = (e: unknown) => {
+export const orNothing = (e: unknown) => {
   if (e instanceof TmdbError && e.problem === 'other') return null;
   throw e;
 };
